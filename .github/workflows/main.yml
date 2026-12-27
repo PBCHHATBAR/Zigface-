@@ -269,6 +269,20 @@ jobs:
           // [1, 4 + classes, anchors] or [1, anchors, 4 + classes].
           // Input is RGB NHWC, float32 [0,1] or uint8 [0,255].
           // The camera's Y plane is replicated to RGB to avoid YUV->RGB conversion.
+          fn yoloTensorValue(
+              values: [*]const f32,
+              channel: usize,
+              candidate: usize,
+              channels: usize,
+              anchors: usize,
+              channel_major: bool,
+          ) f32 {
+              return if (channel_major)
+                  values[channel * anchors + candidate]
+              else
+                  values[candidate * channels + channel];
+          }
+
           fn runAiBarcodeDetector(
               upright_y: [*]const u8,
               w: usize,
@@ -278,7 +292,7 @@ jobs:
               const interp = g_bc.interp orelse return 0;
               if (w < 16 or h < 16) return 0;
 
-              const in_t = c.TfLiteInterpreterGetInputTensor(interp, 0);
+              const in_t = c.TfLiteInterpreterGetInputTensor(interp, 0) orelse return 0;
               if (c.TfLiteTensorNumDims(in_t) != 4) return 0;
               if (c.TfLiteTensorDim(in_t, 0) != 1) return 0;
 
@@ -352,8 +366,8 @@ jobs:
               const score_threshold: f32 = 0.30;
 
               for (0..output_count) |output_index| {
-                  const output_t = c.TfLiteInterpreterGetOutputTensor(interp, @intCast(output_index));
-                  if (output_t == null or c.TfLiteTensorNumDims(output_t) != 3) continue;
+                  const output_t = c.TfLiteInterpreterGetOutputTensor(interp, @intCast(output_index)) orelse continue;
+                  if (c.TfLiteTensorNumDims(output_t) != 3) continue;
                   if (c.TfLiteTensorType(output_t) != c.kTfLiteFloat32) continue;
 
                   const d1_i = c.TfLiteTensorDim(output_t, 1);
@@ -372,22 +386,13 @@ jobs:
                   const values: [*]const f32 = @ptrCast(@alignCast(raw_out));
 
                   for (0..anchors) |anchor| {
-                      const read = struct {
-                          fn at(ptr: [*]const f32, channel_base: usize, candidate: usize, stride: usize, channel_major: bool) f32 {
-                              return if (channel_major)
-                                  ptr[channel_base * stride + candidate]
-                              else
-                                  ptr[candidate * stride + channel_base];
-                          }
-                      }.at;
-
-                      const cx = read(values, 0, anchor, anchors, channels_first);
-                      const cy = read(values, 1, anchor, anchors, channels_first);
-                      const bw = read(values, 2, anchor, anchors, channels_first);
-                      const bh = read(values, 3, anchor, anchors, channels_first);
+                      const cx = yoloTensorValue(values, 0, anchor, channels, anchors, channels_first);
+                      const cy = yoloTensorValue(values, 1, anchor, channels, anchors, channels_first);
+                      const bw = yoloTensorValue(values, 2, anchor, channels, anchors, channels_first);
+                      const bh = yoloTensorValue(values, 3, anchor, channels, anchors, channels_first);
                       var confidence: f32 = 0.0;
                       for (4..channels) |class_channel| {
-                          const class_score = read(values, class_channel, anchor, anchors, channels_first);
+                          const class_score = yoloTensorValue(values, class_channel, anchor, channels, anchors, channels_first);
                           if (class_score > confidence) confidence = class_score;
                       }
                       if (confidence < score_threshold or bw <= 0.0 or bh <= 0.0) continue;
