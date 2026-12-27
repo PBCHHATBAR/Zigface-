@@ -165,11 +165,11 @@ jobs:
               (
                   Path("zig/src/face_db.zig"),
                   '@cInclude("sqlite3.h");',
-                  '@cInclude("sqlite3.h");\\n    @cUndef("SQLITE_TRANSIENT");',
+                  '@cInclude("sqlite3.h");\n    @cUndef("SQLITE_TRANSIENT");',
               ),
               (
                   Path("zig/src/face_db.zig"),
-                  '});\\n\\nconst Aes256Gcm =',
+                  '});\n\nconst Aes256Gcm =',
                   '''});
 
           extern fn zigface_sqlite_transient() c.sqlite3_destructor_type;
