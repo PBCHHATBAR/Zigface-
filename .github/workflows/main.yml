@@ -191,11 +191,13 @@ jobs:
           const ndk_sysroot_root = std.fs.path.dirname(ndk_sysroot_usr) orelse @panic("Invalid NDK sysroot path");
           const ndk_api_lib_dir = b.fmt("{s}/usr/lib/{s}/26", .{ndk_sysroot_root, ndk_target_triple});
 
-          const android_libc = b.addWriteFiles().add("android-libc.txt", b.fmt(
+          const libc_write = b.addWriteFiles();
+          const android_libc = libc_write.add("android-libc.txt", b.fmt(
               "include_dir={s}\\nsys_include_dir={s}/{s}\\ncrt_dir={s}\\nmsvc_lib_dir=\\nkernel32_lib_dir=\\ngcc_dir=\\n",
               .{ ndk_sysroot, ndk_sysroot, ndk_target_triple, ndk_api_lib_dir },
           ));
           lib.setLibCFile(android_libc);
+          lib.step.dependOn(&libc_write.step);
 
           lib.addCSourceFile(.{
               .file = .{ .cwd_relative = "src/sqlite_transient.c" },
