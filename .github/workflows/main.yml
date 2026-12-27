@@ -187,18 +187,22 @@ jobs:
               "aarch64-linux-android"
           else
               "x86_64-linux-android";
-          const ndk_api_lib_dir = b.fmt("{s}/../lib/{s}/26", .{ndk_sysroot, ndk_target_triple});
-          lib.addLibraryPath(.{ .cwd_relative = ndk_api_lib_dir });
+          const ndk_sysroot_usr = std.fs.path.dirname(ndk_sysroot) orelse @panic("Invalid NDK sysroot include path");
+          const ndk_sysroot_root = std.fs.path.dirname(ndk_sysroot_usr) orelse @panic("Invalid NDK sysroot path");
+          const ndk_api_lib_dir = b.fmt("{s}/usr/lib/{s}/26", .{ndk_sysroot_root, ndk_target_triple});
+
+          const android_libc = b.addWriteFiles().add("android-libc.txt", b.fmt(
+              "include_dir={s}\\nsys_include_dir={s}/{s}\\ncrt_dir={s}\\nmsvc_lib_dir=\\nkernel32_lib_dir=\\ngcc_dir=\\n",
+              .{ ndk_sysroot, ndk_sysroot, ndk_target_triple, ndk_api_lib_dir },
+          ));
+          lib.setLibCFile(android_libc);
 
           lib.addCSourceFile(.{
               .file = .{ .cwd_relative = "src/sqlite_transient.c" },
               .flags = &.{"-std=c99"},
           });
 
-          // Avoid Zig's special -lc handling; link Android's NDK libc stub directly.
-          lib.addObjectFile(.{ .cwd_relative = b.fmt("{s}/libc.so", .{ndk_api_lib_dir}) });
-          lib.linkSystemLibrary("m");
-          lib.linkSystemLibrary("dl");''',
+          lib.linkLibC();''',
               ),
           ]
 
