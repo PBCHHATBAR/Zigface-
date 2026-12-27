@@ -16,7 +16,7 @@ env:
   ZIG_VERSION: "0.13.0"
   NDK_VERSION: "27.0.12077973"
   SQLITE_ZIP_URL: "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip"
-  TFLITE_AAR_URL: "https://repo.maven.apache.org/maven2/org/tensorflow/tensorflow-lite/2.17.0/tensorflow-lite-2.17.0.aar"
+  TFLITE_AAR_URL: "https://repo.maven.apache.org/maven2/org/tensorflow/tensorflow-lite/2.15.0/tensorflow-lite-2.15.0.aar"
   BLAZEFACE_URL: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite"
   MOBILEFACENET_FALLBACK_URL: "https://raw.githubusercontent.com/MCarlomagno/FaceRecognitionAuth/master/assets/mobilefacenet.tflite"
 
@@ -112,7 +112,42 @@ jobs:
           test -s /tmp/tflite-aar/jni/arm64-v8a/libtensorflowlite_jni.so
           cp -a /tmp/tflite-aar/headers/. third_party/tflite_c/include/
           cp /tmp/tflite-aar/jni/arm64-v8a/libtensorflowlite_jni.so app/src/main/jniLibs/arm64-v8a/
-          echo "TensorFlow Lite headers and ARM64 native runtime installed."
+          test -s third_party/tflite_c/include/tensorflow/lite/c/c_api.h
+          test -s app/src/main/jniLibs/arm64-v8a/libtensorflowlite_jni.so
+          echo "TensorFlow Lite C API headers and ARM64 runtime installed."
+
+      - name: Align native TensorFlow Lite library names
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          replacements = [
+              (
+                  Path("zig/build.zig"),
+                  'lib.linkSystemLibrary("tensorflowlite_c");',
+                  'lib.linkSystemLibrary("tensorflowlite_jni");',
+              ),
+              (
+                  Path("app/src/main/java/com/example/zigface/ZigFaceEngine.kt"),
+                  'System.loadLibrary("tensorflowlite_c")',
+                  'System.loadLibrary("tensorflowlite_jni")',
+              ),
+          ]
+
+          for path, old, new in replacements:
+              if not path.is_file():
+                  raise SystemExit(f"Required source file missing: {path}")
+              text = path.read_text(encoding="utf-8")
+              if old not in text:
+                  if new in text:
+                      print(f"Already aligned: {path}")
+                      continue
+                  raise SystemExit(f"Expected library declaration not found in {path}")
+              path.write_text(text.replace(old, new, 1), encoding="utf-8")
+              print(f"Updated: {path}")
+          PY
 
       - name: Prepare offline face models
         shell: bash
@@ -126,7 +161,13 @@ jobs:
             curl --retry 3 --retry-all-errors -fsSL "${MOBILEFACENET_FALLBACK_URL}" -o app/src/main/assets/mobilefacenet.tflite
           fi
           test -s app/src/main/assets/blaze_face_short_range.tflite
+          test "$(stat -c%s app/src/main/assets/blaze_face_short_range.tflite)" -gt 100000
           test -s app/src/main/assets/mobilefacenet.tflite || test -s app/src/main/assets/ghostfacenet.tflite
+          if [ -s app/src/main/assets/mobilefacenet.tflite ]; then
+            test "$(stat -c%s app/src/main/assets/mobilefacenet.tflite)" -gt 1000000
+          else
+            test "$(stat -c%s app/src/main/assets/ghostfacenet.tflite)" -gt 1000000
+          fi
           ls -lh app/src/main/assets/*.tflite
 
       - name: Cross-compile Zig native library for Android ARM64
