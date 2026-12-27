@@ -1,0 +1,152 @@
+name: Build ZigFace ARM64 Debug APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zigface-android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: "0.13.0"
+  NDK_VERSION: "27.0.12077973"
+  SQLITE_ZIP_URL: "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip"
+  TFLITE_AAR_URL: "https://repo.maven.apache.org/maven2/org/tensorflow/tensorflow-lite/2.17.0/tensorflow-lite-2.17.0.aar"
+  BLAZEFACE_URL: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite"
+  MOBILEFACENET_FALLBACK_URL: "https://raw.githubusercontent.com/MCarlomagno/FaceRecognitionAuth/master/assets/mobilefacenet.tflite"
+
+jobs:
+  build-apk:
+    name: Build Android ARM64 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract ZigFace source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "ZigFaceBarcodeApp-Offline.zip" ]; then
+            SOURCE_ZIP="ZigFaceBarcodeApp-Offline.zip"
+          else
+            SOURCE_ZIP="$(find . -maxdepth 1 -type f -name 'ZigFaceBarcodeApp-Offline*.zip' -print -quit)"
+          fi
+          if [ -z "${SOURCE_ZIP}" ]; then
+            echo "::error::No ZigFaceBarcodeApp-Offline*.zip archive found in repository root."
+            ls -lah
+            exit 1
+          fi
+          echo "Extracting ${SOURCE_ZIP}"
+          unzip -o "${SOURCE_ZIP}" -d .
+          test -f app/build.gradle.kts
+          test -f zig/build.zig
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "ndk;${NDK_VERSION}" "platforms;android-35" "build-tools;35.0.0"
+          test -d "${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@v1
+        with:
+          version: "${{ env.ZIG_VERSION }}"
+
+      - name: Download SQLite amalgamation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/sqlite
+          curl --retry 3 --retry-all-errors -fsSL "${SQLITE_ZIP_URL}" -o /tmp/sqlite.zip
+          unzip -q -j /tmp/sqlite.zip '*/sqlite3.c' '*/sqlite3.h' -d third_party/sqlite/
+          test -s third_party/sqlite/sqlite3.c
+          test -s third_party/sqlite/sqlite3.h
+
+      - name: Fetch official TensorFlow Lite C headers and ARM64 runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/tflite_c/include app/src/main/jniLibs/arm64-v8a
+          curl --retry 3 --retry-all-errors -fsSL "${TFLITE_AAR_URL}" -o /tmp/tensorflow-lite.aar
+          mkdir -p /tmp/tflite-aar
+          unzip -q /tmp/tensorflow-lite.aar 'headers/*' 'jni/arm64-v8a/libtensorflowlite_jni.so' -d /tmp/tflite-aar
+          test -s /tmp/tflite-aar/headers/tensorflow/lite/c/c_api.h
+          test -s /tmp/tflite-aar/jni/arm64-v8a/libtensorflowlite_jni.so
+          cp -a /tmp/tflite-aar/headers/. third_party/tflite_c/include/
+          cp /tmp/tflite-aar/jni/arm64-v8a/libtensorflowlite_jni.so app/src/main/jniLibs/arm64-v8a/
+          echo "TensorFlow Lite headers and ARM64 native runtime installed."
+
+      - name: Prepare offline face models
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          if [ ! -s app/src/main/assets/blaze_face_short_range.tflite ]; then
+            curl --retry 3 --retry-all-errors -fsSL "${BLAZEFACE_URL}" -o app/src/main/assets/blaze_face_short_range.tflite
+          fi
+          if [ ! -s app/src/main/assets/ghostfacenet.tflite ] && [ ! -s app/src/main/assets/mobilefacenet.tflite ]; then
+            curl --retry 3 --retry-all-errors -fsSL "${MOBILEFACENET_FALLBACK_URL}" -o app/src/main/assets/mobilefacenet.tflite
+          fi
+          test -s app/src/main/assets/blaze_face_short_range.tflite
+          test -s app/src/main/assets/mobilefacenet.tflite || test -s app/src/main/assets/ghostfacenet.tflite
+          ls -lh app/src/main/assets/*.tflite
+
+      - name: Cross-compile Zig native library for Android ARM64
+        working-directory: zig
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_SYSROOT="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
+          test -d "${NDK_SYSROOT}"
+          zig version
+          zig build \
+            -Doptimize=ReleaseFast \
+            -Dabi=arm64-v8a \
+            -Dndk-sysroot="${NDK_SYSROOT}" \
+            -Dtflite-inc="${GITHUB_WORKSPACE}/third_party/tflite_c/include" \
+            -Djnilibs="${GITHUB_WORKSPACE}/app/src/main/jniLibs"
+          test -s zig-out/lib/arm64-v8a/libzigface.so
+          cp zig-out/lib/arm64-v8a/libzigface.so "${GITHUB_WORKSPACE}/app/src/main/jniLibs/arm64-v8a/"
+
+      - name: Build debug APK
+        run: gradle --no-daemon --stacktrace assembleDebug -PskipZigBuild=true
+
+      - name: Verify APK output
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "${APK}"
+          ls -lh "${APK}"
+
+      - name: Upload ARM64 debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZigFace-ARM64-Debug-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
