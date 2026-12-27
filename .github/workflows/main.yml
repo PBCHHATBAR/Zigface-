@@ -162,19 +162,58 @@ jobs:
                   '        var t = &self.tracks[slot];',
                   '        const t = &self.tracks[slot];',
               ),
+              (
+                  Path("zig/src/face_db.zig"),
+                  '''const c = @cImport({
+              @cInclude("sqlite3.h");
+          });''',
+                  '''const c = @cImport({
+              @cInclude("sqlite3.h");
+              @cUndef("SQLITE_TRANSIENT");
+          });
+
+          extern fn zigface_sqlite_transient() c.sqlite3_destructor_type;
+
+          fn sqliteTransientDestructor() c.sqlite3_destructor_type {
+              return zigface_sqlite_transient();
+          }''',
+              ),
+              (
+                  Path("zig/build.zig"),
+                  '    lib.linkLibC();',
+                  '''    lib.addCSourceFile(.{
+              .file = .{ .cwd_relative = "src/sqlite_transient.c" },
+              .flags = &.{"-std=c99"},
+          });
+
+              lib.linkLibC();''',
+              ),
           ]
 
           for path, old, new in replacements:
               if not path.is_file():
                   raise SystemExit(f"Required source file missing: {path}")
-              text = path.read_text(encoding="utf-8")
-              if old not in text:
-                  if new in text:
+              source = path.read_text(encoding="utf-8")
+              if old not in source:
+                  if new in source:
                       print(f"Already aligned: {path}")
                       continue
-                  raise SystemExit(f"Expected library declaration not found in {path}")
-              path.write_text(text.replace(old, new, 1), encoding="utf-8")
+                  raise SystemExit(f"Expected source fragment not found in {path}: {old[:70]!r}")
+              path.write_text(source.replace(old, new, 1), encoding="utf-8")
               print(f"Updated: {path}")
+
+          db_path = Path("zig/src/face_db.zig")
+          db_source = db_path.read_text(encoding="utf-8")
+          db_source = db_source.replace("c.SQLITE_TRANSIENT", "sqliteTransientDestructor()")
+          db_path.write_text(db_source, encoding="utf-8")
+
+          Path("zig/src/sqlite_transient.c").write_text(
+              '#include "sqlite3.h"\\n'
+              'sqlite3_destructor_type zigface_sqlite_transient(void) {\\n'
+              '    return SQLITE_TRANSIENT;\\n'
+              '}\\n',
+              encoding="utf-8",
+          )
           PY
 
       - name: Prepare offline face models
