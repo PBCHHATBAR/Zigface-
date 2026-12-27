@@ -75,7 +75,6 @@ jobs:
           fi
 
           echo "$(dirname "$SDKMANAGER")" >> "$GITHUB_PATH"
-          chmod +x "$SDKMANAGER"
           "$SDKMANAGER" --version
 
       - name: Install Android SDK and NDK packages
