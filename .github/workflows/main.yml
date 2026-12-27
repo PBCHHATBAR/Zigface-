@@ -164,19 +164,21 @@ jobs:
               ),
               (
                   Path("zig/src/face_db.zig"),
-                  '''const c = @cImport({
-              @cInclude("sqlite3.h");
-          });''',
-                  '''const c = @cImport({
-              @cInclude("sqlite3.h");
-              @cUndef("SQLITE_TRANSIENT");
-          });
+                  '@cInclude("sqlite3.h");',
+                  '@cInclude("sqlite3.h");\\n    @cUndef("SQLITE_TRANSIENT");',
+              ),
+              (
+                  Path("zig/src/face_db.zig"),
+                  '});\\n\\nconst Aes256Gcm =',
+                  '''});
 
           extern fn zigface_sqlite_transient() c.sqlite3_destructor_type;
 
           fn sqliteTransientDestructor() c.sqlite3_destructor_type {
               return zigface_sqlite_transient();
-          }''',
+          }
+
+          const Aes256Gcm =''',
               ),
               (
                   Path("zig/build.zig"),
@@ -208,10 +210,11 @@ jobs:
           db_path.write_text(db_source, encoding="utf-8")
 
           Path("zig/src/sqlite_transient.c").write_text(
-              '#include "sqlite3.h"\\n'
-              'sqlite3_destructor_type zigface_sqlite_transient(void) {\\n'
-              '    return SQLITE_TRANSIENT;\\n'
-              '}\\n',
+              """#include "sqlite3.h"
+          sqlite3_destructor_type zigface_sqlite_transient(void) {
+              return SQLITE_TRANSIENT;
+          }
+          """,
               encoding="utf-8",
           )
           PY
