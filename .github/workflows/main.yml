@@ -134,6 +134,21 @@ jobs:
                   'System.loadLibrary("tensorflowlite_c")',
                   'System.loadLibrary("tensorflowlite_jni")',
               ),
+              (
+                  Path("zig/build.zig"),
+                  '    lib.addIncludePath(.{ .cwd_relative = ndk_sysroot });',
+                  '''    const ndk_arch_include = if (std.mem.eql(u8, abi, "arm64-v8a"))
+                      b.fmt("{s}/aarch64-linux-android", .{ndk_sysroot})
+                  else
+                      b.fmt("{s}/x86_64-linux-android", .{ndk_sysroot});
+                  lib.addIncludePath(.{ .cwd_relative = ndk_arch_include });
+                  lib.addIncludePath(.{ .cwd_relative = ndk_sysroot });''',
+              ),
+              (
+                  Path("zig/src/face_tracker.zig"),
+                  '        var t = &self.tracks[slot];',
+                  '        const t = &self.tracks[slot];',
+              ),
           ]
 
           for path, old, new in replacements:
