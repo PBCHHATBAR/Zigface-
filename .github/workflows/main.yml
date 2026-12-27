@@ -1,4 +1,4 @@
-concurrency: name: Build ZigFace ARM64 Debug APK
+name: Build ZigFace ARM64 Debug APK
 
 on:
   push:
