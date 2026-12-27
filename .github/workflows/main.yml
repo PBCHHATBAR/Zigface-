@@ -195,8 +195,8 @@ jobs:
               .flags = &.{"-std=c99"},
           });
 
-          // Link directly to the Android NDK API 26 system libraries.
-          lib.linkSystemLibrary("c");
+          // Avoid Zig's special -lc handling; link Android's NDK libc stub directly.
+          lib.addObjectFile(.{ .cwd_relative = b.fmt("{s}/libc.so", .{ndk_api_lib_dir}) });
           lib.linkSystemLibrary("m");
           lib.linkSystemLibrary("dl");''',
               ),
