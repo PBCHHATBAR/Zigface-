@@ -65,6 +65,12 @@ jobs:
           done < <(find app/src/main/java -type f \( -name '*.kt' -o -name '*.java' \) | sort)
           echo "===== ZIG SOURCE FILES ====="
           find zig -maxdepth 3 -type f | sort
+          for file in zig/build.zig zig/src/main.zig zig/src/barcode_roi.zig; do
+            if [ -f "$file" ]; then
+              echo "===== SOURCE: $file ====="
+              sed -n '1,420p' "$file"
+            fi
+          done
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
