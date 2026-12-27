@@ -112,7 +112,20 @@ jobs:
           test -s /tmp/tflite-aar/jni/arm64-v8a/libtensorflowlite_jni.so
           cp -a /tmp/tflite-aar/headers/. third_party/tflite_c/include/
           cp /tmp/tflite-aar/jni/arm64-v8a/libtensorflowlite_jni.so app/src/main/jniLibs/arm64-v8a/
+
+          # The Maven AAR omits two private C API headers needed by c_api.h.
+          mkdir -p third_party/tflite_c/include/tensorflow/lite/core/async/c
+          mkdir -p third_party/tflite_c/include/tensorflow/lite/core/c
+          curl --retry 3 --retry-all-errors -fsSL \
+            "https://raw.githubusercontent.com/tensorflow/tensorflow/v2.15.0/tensorflow/lite/core/async/c/types.h" \
+            -o third_party/tflite_c/include/tensorflow/lite/core/async/c/types.h
+          curl --retry 3 --retry-all-errors -fsSL \
+            "https://raw.githubusercontent.com/tensorflow/tensorflow/v2.15.0/tensorflow/lite/core/c/registration_external.h" \
+            -o third_party/tflite_c/include/tensorflow/lite/core/c/registration_external.h
+
           test -s third_party/tflite_c/include/tensorflow/lite/c/c_api.h
+          test -s third_party/tflite_c/include/tensorflow/lite/core/async/c/types.h
+          test -s third_party/tflite_c/include/tensorflow/lite/core/c/registration_external.h
           test -s app/src/main/jniLibs/arm64-v8a/libtensorflowlite_jni.so
           echo "TensorFlow Lite C API headers and ARM64 runtime installed."
 
