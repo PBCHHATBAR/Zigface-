@@ -49,6 +49,23 @@ jobs:
           test -f app/build.gradle.kts
           test -f zig/build.zig
 
+      - name: Inspect Android source integration points
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "===== APP SOURCE FILES ====="
+          find app/src/main -type f | sort
+          echo "===== APP GRADLE ====="
+          if [ -f app/build.gradle.kts ]; then sed -n '1,240p' app/build.gradle.kts; fi
+          echo "===== ANDROID MANIFEST ====="
+          if [ -f app/src/main/AndroidManifest.xml ]; then sed -n '1,240p' app/src/main/AndroidManifest.xml; fi
+          while IFS= read -r file; do
+            echo "===== SOURCE: $file ====="
+            sed -n '1,320p' "$file"
+          done < <(find app/src/main/java -type f \( -name '*.kt' -o -name '*.java' \) | sort)
+          echo "===== ZIG SOURCE FILES ====="
+          find zig -maxdepth 3 -type f | sort
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
