@@ -68,7 +68,11 @@ jobs:
           for file in zig/build.zig zig/src/main.zig zig/src/barcode_roi.zig; do
             if [ -f "$file" ]; then
               echo "===== SOURCE: $file ====="
-              sed -n '1,420p' "$file"
+              if [ "$file" = "zig/src/main.zig" ]; then
+                sed -n '421,1200p' "$file"
+              else
+                sed -n '1,420p' "$file"
+              fi
             fi
           done
 
