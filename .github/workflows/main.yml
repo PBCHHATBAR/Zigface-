@@ -372,7 +372,6 @@ jobs:
                   const values: [*]const f32 = @ptrCast(@alignCast(raw_out));
 
                   for (0..anchors) |anchor| {
-                      const base = if (channels_first) anchor else anchor * channels;
                       const read = struct {
                           fn at(ptr: [*]const f32, channel_base: usize, candidate: usize, stride: usize, channel_major: bool) f32 {
                               return if (channel_major)
