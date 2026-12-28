@@ -17,10 +17,10 @@ env:
   ZIG_VERSION: "0.13.0"
   NDK_VERSION: "27.0.12077973"
   GRADLE_VERSION: "8.10.2"
-  ORT_VERSION: "1.20.1"
+  ORT_VERSION: "1.20.0"
   LITERT_VERSION: "1.4.1"
   LITERT_AAR_URL: "https://repo.maven.apache.org/maven2/com/google/ai/edge/litert/litert/1.4.1/litert-1.4.1.aar"
-  ORT_AAR_URL: "https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.20.1/onnxruntime-android-1.20.1.aar"
+  ORT_AAR_URL: "https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.20.0/onnxruntime-android-1.20.0.aar"
   CARD_MODEL_URL: "https://github.com/pynicolas/fairscan-segmentation-model/releases/download/v1.2.0/fairscan-segmentation-model.tflite"
   CARD_MODEL_LICENSE_URL: "https://github.com/pynicolas/fairscan-segmentation-model/releases/download/v1.2.0/LICENSE.txt"
   LDED_ONNX_URL: ${{ secrets.LDED_ONNX_URL }}
@@ -152,9 +152,9 @@ jobs:
           cp /tmp/ort-aar/jni/arm64-v8a/libonnxruntime.so app/src/main/jniLibs/arm64-v8a/
           for header in onnxruntime_c_api.h onnxruntime_cxx_api.h onnxruntime_cxx_inline.h onnxruntime_float16.h; do
             test -s "third_party/onnxruntime/include/$header"
-            echo "Using vendored ONNX Runtime 1.20.1 header: $header"
+            echo "Using vendored ONNX Runtime 1.20.0 header: $header"
           done
-          printf '%s\n' "1.20.1" > third_party/onnxruntime/HEADER_VERSION
+          printf '%s\n' "1.20.0" > third_party/onnxruntime/HEADER_VERSION
           test -s third_party/onnxruntime/include/onnxruntime_cxx_api.h
 
       - name: Install SentencePiece native source
