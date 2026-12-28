@@ -16,7 +16,7 @@ def arguments():
     p.add_argument("--asset",required=True); p.add_argument("--out",required=True)
     p.add_argument("--name",required=True); p.add_argument("--class-id",type=int,default=0)
     p.add_argument("--count",type=int,default=1000); p.add_argument("--resolution",type=int,default=640)
-    p.add_argument("--seed",type=int,default=1234); p.add_argument("--min-visible",type=float,default=0.35)
+    p.add_argument("--seed",type=int,default=1234); p.add_argument("--min-box-area",type=float,default=0.001)
     p.add_argument("--camera-distance",type=float,default=2.4)
     return p.parse_args(argv)
 
@@ -64,7 +64,7 @@ def projected_bbox(scene,camera,objects):
 
 def main():
     a=arguments()
-    if a.count<1 or a.resolution<128 or not 0<a.min_visible<=1: raise ValueError("Invalid count, resolution or min-visible.")
+    if a.count<1 or a.resolution<128 or not 0<a.min_box_area<1: raise ValueError("Invalid count, resolution or min-visible.")
     rng=random.Random(a.seed); asset=Path(a.asset).resolve(); out=Path(a.out).resolve()
     if not asset.is_file(): raise FileNotFoundError(asset)
     bpy.ops.object.select_all(action="SELECT"); bpy.ops.object.delete(use_global=False)
@@ -72,7 +72,7 @@ def main():
     if not meshes: raise RuntimeError("No mesh objects imported.")
     lo,hi=world_bounds(meshes); center=(lo+hi)/2; diagonal=max((hi-lo).length,0.01)
     scene=bpy.context.scene
-    scene.render.engine="BLENDER_EEVEE_NEXT" if hasattr(bpy.types,"eevee") else "BLENDER_EEVEE"
+    scene.render.engine="BLENDER_EEVEE_NEXT" if bpy.app.version >= (4,2,0) else "BLENDER_EEVEE"
     scene.render.resolution_x=a.resolution; scene.render.resolution_y=a.resolution
     scene.render.resolution_percentage=100; scene.render.image_settings.file_format="PNG"
     scene.render.image_settings.color_mode="RGB"; scene.render.film_transparent=False
@@ -98,7 +98,7 @@ def main():
         bg.inputs["Color"].default_value=(rng.uniform(.08,.8),rng.uniform(.08,.8),rng.uniform(.08,.8),1)
         bg.inputs["Strength"].default_value=rng.uniform(.35,1.2)
         bbox=projected_bbox(scene,camera,meshes)
-        if bbox is None or bbox[2]*bbox[3]<a.min_visible*.0001: continue
+        if bbox is None or bbox[2]*bbox[3]<a.min_box_area: continue
         stem=f"{a.name}_{accepted:06d}"; scene.render.filepath=str(image_dir/(stem+".png"))
         bpy.ops.render.render(write_still=True)
         (label_dir/(stem+".txt")).write_text(str(a.class_id)+" "+" ".join(f"{v:.6f}" for v in bbox)+"\n",encoding="utf-8")
