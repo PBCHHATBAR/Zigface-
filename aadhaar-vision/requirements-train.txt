@@ -1,0 +1,6 @@
+# Training-only dependencies. None of these are Android runtime dependencies.
+ultralytics>=8.3,<9
+tensorflow>=2.17,<2.20
+numpy>=1.26,<3
+Pillow>=10,<13
+PyYAML>=6,<7
