@@ -54,4 +54,4 @@ def test_box_from_canvas_preserves_scaled_fabric_rectangle():
         "type": "rect", "left": 10, "top": 10, "width": 20, "height": 30,
         "scaleX": 2, "scaleY": 1.5,
     }]}
-    assert box_from_canvas(canvas, (200, 200), (100, 100)) == [20.0, 20.0, 60.0, 65.0]
+    assert box_from_canvas(canvas, (200, 200), (100, 100)) == [20.0, 20.0, 100.0, 110.0]
