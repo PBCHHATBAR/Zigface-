@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: zig-idcard-lded-\${{ github.ref }}
+  group: zig-idcard-lded-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -23,7 +23,7 @@ env:
   ORT_AAR_URL: "https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.20.1/onnxruntime-android-1.20.1.aar"
   CARD_MODEL_URL: "https://github.com/pynicolas/fairscan-segmentation-model/releases/download/v1.2.0/fairscan-segmentation-model.tflite"
   CARD_MODEL_LICENSE_URL: "https://github.com/pynicolas/fairscan-segmentation-model/releases/download/v1.2.0/LICENSE.txt"
-  LDED_ONNX_URL: \${{ secrets.LDED_ONNX_URL }}
+  LDED_ONNX_URL: ${{ secrets.LDED_ONNX_URL }}
 
 jobs:
   build-apk:
@@ -66,7 +66,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: \${{ env.GRADLE_VERSION }}
+          gradle-version: ${{ env.GRADLE_VERSION }}
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -87,7 +87,7 @@ jobs:
       - name: Install Zig
         uses: mlugg/setup-zig@v1
         with:
-          version: \${{ env.ZIG_VERSION }}
+          version: ${{ env.ZIG_VERSION }}
 
       - name: Fetch offline TrOCR printed model assets
         working-directory: IdCardOCR
