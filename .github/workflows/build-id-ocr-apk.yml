@@ -17,6 +17,7 @@ env:
   NDK_VERSION: "27.0.12077973"
   TFLITE_DIST_URL: "https://github.com/ValYouW/tflite-dist/releases/download/v2.18.0/tflite-dist-2.18.0.zip"
   PPOCR_REC_URL: "https://huggingface.co/litert-community/PP-OCRv5-LiteRT/resolve/main/ppocr_rec_fp16.tflite"
+  PPOCR_DET_URL: "https://huggingface.co/litert-community/PP-OCRv5-LiteRT/resolve/main/ppocr_det_fp16.tflite"
   PPOCR_DICT_URL: "https://huggingface.co/litert-community/PP-OCRv5-LiteRT/resolve/main/ppocrv5_dict.txt"
 
 jobs:
@@ -169,13 +170,15 @@ jobs:
           test -s app/src/main/jniLibs/arm64-v8a/libtensorflowlite_c.so
           ls -lh app/src/main/jniLibs/arm64-v8a
 
-      - name: Download PP-OCRv5 recognition model and dictionary
+      - name: Download PP-OCRv5 detection and recognition models
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p app/src/main/assets
+          curl --fail --location --retry 3 "$PPOCR_DET_URL" -o app/src/main/assets/ppocr_det_fp16.tflite
           curl --fail --location --retry 3 "$PPOCR_REC_URL" -o app/src/main/assets/ppocr_rec_fp16.tflite
           curl --fail --location --retry 3 "$PPOCR_DICT_URL" -o app/src/main/assets/ppocrv5_dict.txt
+          echo "b635b1d7f0e171a19beda7e8f386a62d4f0a3a1c46ed42a09603a902f2059ccc  app/src/main/assets/ppocr_det_fp16.tflite" | sha256sum --check
           echo "ef7bb5aba20a1717101f0f112dd8cb1ed8b043ebaf96af05a395c6905ca66456  app/src/main/assets/ppocr_rec_fp16.tflite" | sha256sum --check
           test "$(wc -l < app/src/main/assets/ppocrv5_dict.txt)" -gt 1000
           ls -lh app/src/main/assets
@@ -209,6 +212,7 @@ jobs:
           test -s "$APK"
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libzigidocr.so'
           unzip -l "$APK" | grep -q 'lib/arm64-v8a/libtensorflowlite_c.so'
+          unzip -l "$APK" | grep -q 'assets/ppocr_det_fp16.tflite'
           unzip -l "$APK" | grep -q 'assets/ppocr_rec_fp16.tflite'
           unzip -l "$APK" | grep -q 'assets/ppocrv5_dict.txt'
           sha256sum "$APK"
