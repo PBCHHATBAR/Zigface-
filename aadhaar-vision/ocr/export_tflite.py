@@ -33,7 +33,7 @@ def load_image(path: Path) -> np.ndarray:
             (IMAGE_WIDTH, IMAGE_HEIGHT),
             method=Image.Resampling.BILINEAR,
             color=255,
-            centering=(0.0, 0.5),
+            centering=(0.5, 0.5),
         )
         array = np.asarray(image, dtype=np.float32)
     return (array / 127.5 - 1.0)[None, :, :, None]
@@ -43,6 +43,10 @@ def main() -> None:
     args = parse_args()
     data_root = args.data_root.resolve(strict=True)
     model = tf.keras.models.load_model(args.model, compile=False)
+    vocab_path = args.model.with_suffix(".vocab.json")
+    if not vocab_path.is_file():
+        raise SystemExit(f"Vocabulary metadata is missing: {vocab_path}")
+    vocabulary = json.loads(vocab_path.read_text(encoding="utf-8"))
 
     samples: list[Path] = []
     with args.csv.open("r", encoding="utf-8", newline="") as handle:
@@ -78,9 +82,12 @@ def main() -> None:
     metadata = {
         "format": "TFLite",
         "quantization": "full_integer_int8",
+        "profile": vocabulary["profile"],
+        "charset": vocabulary["charset"],
+        "blank_index": vocabulary["blank_index"],
         "input_shape": [1, IMAGE_HEIGHT, IMAGE_WIDTH, 1],
-        "input_normalization": "float input before quantization: pixel / 127.5 - 1.0",
-        "output": "raw CTC logits, blank index 0; dequantize using tensor quantization metadata",
+        "input_normalization": "pixel / 127.5 - 1.0; white padding; centered aspect-preserving resize",
+        "output": "raw CTC logits; dequantize using tensor quantization metadata",
         "calibration_split": args.calibration_split,
         "calibration_samples": len(samples),
         "size_bytes": len(tflite_model),

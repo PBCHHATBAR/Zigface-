@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import os
 from pathlib import Path
 
@@ -11,8 +12,8 @@ import tensorflow as tf
 
 from model import IMAGE_HEIGHT, IMAGE_WIDTH, build_model
 
-CHARSET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,/()-"
-CHAR_TO_ID = {char: index + 1 for index, char in enumerate(CHARSET)}
+GENERAL_CHARSET = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,/()-"
+NUMERIC_CHARSET = "0123456789"
 MAX_LABEL_LENGTH = 32
 
 
@@ -21,6 +22,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--csv", type=Path, required=True, help="Private CSV with image_path,text,split columns")
     parser.add_argument("--data-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True, help="Output .keras model path")
+    parser.add_argument("--profile", choices=("numeric", "general"), default="general")
     parser.add_argument("--epochs", type=int, default=40)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--learning-rate", type=float, default=0.001)
@@ -28,7 +30,11 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def read_rows(csv_path: Path, data_root: Path) -> dict[str, list[tuple[str, str]]]:
+def selected_charset(profile: str) -> str:
+    return NUMERIC_CHARSET if profile == "numeric" else GENERAL_CHARSET
+
+
+def read_rows(csv_path: Path, data_root: Path, charset: str) -> dict[str, list[tuple[str, str]]]:
     data_root = data_root.resolve(strict=True)
     splits: dict[str, list[tuple[str, str]]] = {"train": [], "val": []}
     with csv_path.open("r", encoding="utf-8", newline="") as handle:
@@ -43,8 +49,8 @@ def read_rows(csv_path: Path, data_root: Path) -> dict[str, list[tuple[str, str]
             text = row["text"]
             if not text or len(text) > MAX_LABEL_LENGTH:
                 raise SystemExit(f"Invalid label length in CSV row {row_number}; no label text is printed.")
-            if any(char not in CHAR_TO_ID for char in text):
-                raise SystemExit(f"Unsupported character in CSV row {row_number}; no label text is printed.")
+            if any(char not in charset for char in text):
+                raise SystemExit(f"Unsupported character for selected profile in CSV row {row_number}; no label text is printed.")
             image_path = (data_root / row["image_path"]).resolve(strict=True)
             if os.path.commonpath((str(data_root), str(image_path))) != str(data_root):
                 raise SystemExit(f"Image path escapes the private data root in CSV row {row_number}.")
@@ -56,13 +62,18 @@ def read_rows(csv_path: Path, data_root: Path) -> dict[str, list[tuple[str, str]
     return splits
 
 
-def make_dataset(rows: list[tuple[str, str]], batch_size: int, training: bool) -> tf.data.Dataset:
+def make_dataset(
+    rows: list[tuple[str, str]],
+    charset: str,
+    batch_size: int,
+    training: bool,
+) -> tf.data.Dataset:
     paths = [row[0] for row in rows]
     texts = [row[1] for row in rows]
     table = tf.lookup.StaticHashTable(
         tf.lookup.KeyValueTensorInitializer(
-            keys=tf.constant(list(CHARSET)),
-            values=tf.range(1, len(CHARSET) + 1, dtype=tf.int32),
+            keys=tf.constant(list(charset)),
+            values=tf.range(1, len(charset) + 1, dtype=tf.int32),
         ),
         default_value=-1,
     )
@@ -71,8 +82,27 @@ def make_dataset(rows: list[tuple[str, str]], batch_size: int, training: bool) -
         image_bytes = tf.io.read_file(path)
         image = tf.io.decode_image(image_bytes, channels=1, expand_animations=False)
         image = tf.image.convert_image_dtype(image, tf.float32)
-        image = tf.image.resize_with_pad(image, IMAGE_HEIGHT, IMAGE_WIDTH)
+
+        # Preserve aspect ratio and pad with white, matching export/inference preprocessing.
+        shape = tf.shape(image)
+        original_h = tf.cast(shape[0], tf.float32)
+        original_w = tf.cast(shape[1], tf.float32)
+        scale = tf.minimum(IMAGE_HEIGHT / original_h, IMAGE_WIDTH / original_w)
+        resized_h = tf.maximum(1, tf.cast(tf.round(original_h * scale), tf.int32))
+        resized_w = tf.maximum(1, tf.cast(tf.round(original_w * scale), tf.int32))
+        image = tf.image.resize(image, [resized_h, resized_w])
+        pad_top = (IMAGE_HEIGHT - resized_h) // 2
+        pad_bottom = IMAGE_HEIGHT - resized_h - pad_top
+        pad_left = (IMAGE_WIDTH - resized_w) // 2
+        pad_right = IMAGE_WIDTH - resized_w - pad_left
+        image = tf.pad(
+            image,
+            [[pad_top, pad_bottom], [pad_left, pad_right], [0, 0]],
+            constant_values=1.0,
+        )
+        image.set_shape([IMAGE_HEIGHT, IMAGE_WIDTH, 1])
         image = image * 2.0 - 1.0
+
         characters = tf.strings.unicode_split(text, "UTF-8")
         labels = table.lookup(characters)
         tf.debugging.assert_greater_equal(labels, 1, message="Label contains unsupported characters")
@@ -93,11 +123,12 @@ def make_dataset(rows: list[tuple[str, str]], batch_size: int, training: bool) -
 def main() -> None:
     args = parse_args()
     tf.keras.utils.set_random_seed(args.seed)
-    rows = read_rows(args.csv, args.data_root)
-    train_ds = make_dataset(rows["train"], args.batch_size, training=True)
-    val_ds = make_dataset(rows["val"], args.batch_size, training=False)
+    charset = selected_charset(args.profile)
+    rows = read_rows(args.csv, args.data_root, charset)
+    train_ds = make_dataset(rows["train"], charset, args.batch_size, training=True)
+    val_ds = make_dataset(rows["val"], charset, args.batch_size, training=False)
 
-    model = build_model(len(CHARSET))
+    model = build_model(len(charset))
     optimizer = tf.keras.optimizers.Adam(learning_rate=args.learning_rate)
 
     @tf.function
@@ -144,11 +175,16 @@ def main() -> None:
         if val_loss < best_val:
             best_val = val_loss
             model.save(args.output)
+
     if not args.output.is_file():
         raise SystemExit("Training did not produce a model checkpoint.")
     vocab_path = args.output.with_suffix(".vocab.json")
     vocab_path.write_text(
-        __import__("json").dumps({"blank_index": 0, "charset": CHARSET}, ensure_ascii=False, indent=2),
+        json.dumps(
+            {"profile": args.profile, "blank_index": 0, "charset": charset},
+            ensure_ascii=False,
+            indent=2,
+        ),
         encoding="utf-8",
     )
     print(f"Best model: {args.output}")

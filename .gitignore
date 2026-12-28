@@ -1,0 +1,12 @@
+/datasets/
+/private-data/
+/aadhaar-vision/runs/
+/aadhaar-vision/checkpoints/
+/aadhaar-vision/exports/
+*.pt
+*.keras
+*.tflite
+*.onnx
+*_saved_model/
+__pycache__/
+.venv/

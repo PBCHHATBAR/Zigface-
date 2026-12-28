@@ -1,0 +1,44 @@
+name: Aadhaar Vision Static Checks
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "aadhaar-vision/**"
+      - ".github/workflows/aadhaar-vision-ci.yml"
+      - ".gitignore"
+  pull_request:
+    paths:
+      - "aadhaar-vision/**"
+      - ".github/workflows/aadhaar-vision-ci.yml"
+      - ".gitignore"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-checks:
+    name: Zig validator and Python syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Zig 0.13.0
+        uses: mlugg/setup-zig@v1
+        with:
+          version: "0.13.0"
+
+      - name: Test offline Aadhaar validator
+        run: zig test aadhaar-vision/zig/aadhaar_validator.zig
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check training scripts compile
+        run: python -m compileall -q aadhaar-vision/detector aadhaar-vision/ocr
