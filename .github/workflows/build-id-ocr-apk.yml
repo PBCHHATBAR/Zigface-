@@ -67,6 +67,19 @@ jobs:
           grep -q 'GmsDocumentScanning.getClient(options)' app/src/main/java/com/example/zigidocr/MainActivity.kt
           grep -q 'DevanagariTextRecognizerOptions.Builder()' app/src/main/java/com/example/zigidocr/MainActivity.kt
           grep -q 'play-services-mlkit-document-scanner:16.0.0' app/build.gradle.kts
+      - name: Apply manual capture screen and learned OCR-line filters v4
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s idocr-v6.patch.gz.b64
+          base64 --decode idocr-v6.patch.gz.b64 | gzip --decompress > "$RUNNER_TEMP/idocr-v6.patch"
+          patch --dry-run --forward -p4 < "$RUNNER_TEMP/idocr-v6.patch"
+          patch --forward -p4 < "$RUNNER_TEMP/idocr-v6.patch"
+          grep -q 'capture.takePicture(output' app/src/main/java/com/example/zigidocr/CaptureActivity.kt
+          grep -q 'learnHidePattern(line)' app/src/main/java/com/example/zigidocr/MainActivity.kt
+          grep -q 'resetLearnedFiltersBtn' app/src/main/res/layout/activity_main.xml
+          ! grep -q 'play-services-mlkit-document-scanner' app/build.gradle.kts
+          ! grep -q 'GmsDocumentScanning' app/src/main/java/com/example/zigidocr/MainActivity.kt
       - name: Add Zig generated libc-file dependency
         shell: bash
         run: |
@@ -233,7 +246,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ZigIdCardOcr-v2-debug-arm64
+          name: ZigIdCardOcr-v4-manual-camera-arm64
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
