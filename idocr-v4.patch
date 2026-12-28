@@ -1,0 +1,310 @@
+diff -ruN idocr_v3_base/app/src/main/java/com/example/zigidocr/MainActivity.kt idocr_inspect/app/src/main/java/com/example/zigidocr/MainActivity.kt
+--- idocr_v3_base/app/src/main/java/com/example/zigidocr/MainActivity.kt	2026-12-28 11:26:25.000000000 +0000
++++ idocr_inspect/app/src/main/java/com/example/zigidocr/MainActivity.kt	2026-12-28 12:01:41.846633525 +0000
+@@ -234,9 +234,12 @@
+ 
+         if (result.lines.isEmpty()) {
+             val emptyTv = TextView(this).apply {
+-                text = "No text lines detected. Hold card steady with good lighting and tap Scan again."
++                text = buildString {
++                    append("No text recognised. Check card framing and lighting, then scan again.")
++                    if (result.diagnostics.isNotBlank()) append("\nOCR diagnostics: " + result.diagnostics)
++                }
+                 setTextColor(Color.parseColor("#F87171"))
+-                textSize = 12f
++                textSize = 11f
+             }
+             extractedLinesContainer.addView(emptyTv)
+             return
+diff -ruN idocr_v3_base/app/src/main/java/com/example/zigidocr/ZigOcrEngine.kt idocr_inspect/app/src/main/java/com/example/zigidocr/ZigOcrEngine.kt
+--- idocr_v3_base/app/src/main/java/com/example/zigidocr/ZigOcrEngine.kt	2026-12-28 11:25:39.000000000 +0000
++++ idocr_inspect/app/src/main/java/com/example/zigidocr/ZigOcrEngine.kt	2026-12-28 12:01:41.845952440 +0000
+@@ -21,7 +21,8 @@
+ data class OcrExtractionResult(
+     val lines: List<OcrLine>,
+     val formattedText: String,
+-    val latencyMs: Float
++    val latencyMs: Float,
++    val diagnostics: String = ""
+ )
+ 
+ object ZigOcrEngine {
+@@ -98,6 +99,7 @@
+         return try {
+             val root = JSONObject(jsonStr)
+             val latencyMs = root.optDouble("latency_ms", 0.0).toFloat()
++            val diagnostics = root.optString("diagnostics", "")
+             val arr: JSONArray = root.optJSONArray("lines") ?: JSONArray()
+             val lines = ArrayList<OcrLine>(arr.length())
+             val sb = StringBuilder()
+@@ -116,9 +118,9 @@
+                 if (sb.isNotEmpty()) sb.append('\n')
+                 sb.append(text)
+             }
+-            OcrExtractionResult(lines, sb.toString(), latencyMs)
++            OcrExtractionResult(lines, sb.toString(), latencyMs, diagnostics)
+         } catch (_: Exception) {
+-            OcrExtractionResult(emptyList(), "", 0f)
++            OcrExtractionResult(emptyList(), "", 0f, "Invalid OCR response JSON")
+         }
+     }
+ }
+diff -ruN idocr_v3_base/zig/src/card_detect.zig idocr_inspect/zig/src/card_detect.zig
+--- idocr_v3_base/zig/src/card_detect.zig	2026-12-28 11:27:30.000000000 +0000
++++ idocr_inspect/zig/src/card_detect.zig	2026-12-28 12:01:41.845507871 +0000
+@@ -187,7 +187,10 @@
+     const detected = edges_strong and aspect_ok and (sharpness >= 30.0);
+ 
+     if (!detected) {
+-        return .{ .detected = false, .x1 = 0.08, .y1 = 0.14, .x2 = 0.92, .y2 = 0.82, .sharpness = sharpness };
++        // Keep the fallback crop at the same geometry as a real ID card.
++        // The previous fixed 84% x 68% rectangle was too wide on landscape
++        // preview frames and distorted the crop before OCR.
++        return fallbackCardBox(uw, uh, sharpness);
+     }
+     return .{ .detected = true, .x1 = x1, .y1 = y1, .x2 = x2, .y2 = y2, .sharpness = sharpness };
+ }
+diff -ruN idocr_v3_base/zig/src/main.zig idocr_inspect/zig/src/main.zig
+--- idocr_v3_base/zig/src/main.zig	2026-12-28 11:25:10.000000000 +0000
++++ idocr_inspect/zig/src/main.zig	2026-12-28 12:01:59.480053142 +0000
+@@ -41,9 +41,11 @@
+ const DET_SIZE: usize = 640;
+ const DET_PIXELS: usize = DET_SIZE * DET_SIZE;
+ const MAX_TEXT_BOXES: usize = text_layout.MAX_LINES;
++const MAX_DET_COMPONENTS: usize = 512;
+ const TextBox = struct { x1: usize, y1: usize, x2: usize, y2: usize };
+ var g_det_seen: [DET_PIXELS]u8 = undefined;
+ var g_det_queue: [DET_PIXELS]u32 = undefined;
++var g_det_components: [MAX_DET_COMPONENTS]TextBox = undefined;
+ var g_text_boxes: [MAX_TEXT_BOXES]TextBox = undefined;
+ 
+ // Static buffers (never allocated on 1 MB Android JNI stack)
+@@ -421,9 +423,9 @@
+     return a.y1 < b.y1;
+ }
+ 
+-/// Run the PP-OCRv5 DB text detector and convert connected text-probability regions
+-/// into recognizer crops. The detector input follows the published [1,3,640,640]
+-/// ImageNet-normalized NCHW preprocessing.
++/// Run PP-OCRv5 DB and merge same-baseline connected components into text rows.
++/// DB maps can split words/characters into several components; passing each tiny
++/// component to the line recognizer produces empty strings on many ID cards.
+ fn detectTextBoxes(rgb: *const [card_detect.CARD_W * card_detect.CARD_H * 3]u8, out: *[MAX_TEXT_BOXES]TextBox) usize {
+     const interp = g_det_interp orelse return 0;
+     const in_t = c.TfLiteInterpreterGetInputTensor(interp, 0);
+@@ -452,11 +454,13 @@
+     if (c.TfLiteInterpreterInvoke(interp) != c.kTfLiteOk) return 0;
+     const out_t = c.TfLiteInterpreterGetOutputTensor(interp, 0);
+     if (out_t == null or c.TfLiteTensorType(out_t) != c.kTfLiteFloat32) return 0;
++    if (c.TfLiteTensorNumDims(out_t) != 4 or c.TfLiteTensorDim(out_t, 1) != 1 or
++        c.TfLiteTensorDim(out_t, 2) != 640 or c.TfLiteTensorDim(out_t, 3) != 640) return 0;
+     const raw_out = c.TfLiteTensorData(out_t) orelse return 0;
+     const prob: [*]const f32 = @ptrCast(@alignCast(raw_out));
+ 
+     @memset(&g_det_seen, 0);
+-    var box_count: usize = 0;
++    var component_count: usize = 0;
+     for (0..DET_PIXELS) |seed| {
+         if (g_det_seen[seed] != 0 or prob[seed] <= 0.3) continue;
+ 
+@@ -520,7 +524,7 @@
+         const width = max_x - min_x + 1;
+         const height = max_y - min_y + 1;
+         const mean_prob = sum_prob / @as(f32, @floatFromInt(@max(1, pixels)));
+-        if (width < 6 or height < 6 or mean_prob < 0.5 or box_count >= MAX_TEXT_BOXES) continue;
++        if (width < 6 or height < 6 or mean_prob < 0.5 or component_count >= MAX_DET_COMPONENTS) continue;
+ 
+         const min_dim = @min(width, height);
+         const pad_f = @as(f32, @floatFromInt(min_dim)) * 0.35;
+@@ -529,18 +533,54 @@
+         const y1 = if (min_y > pad) min_y - pad else 0;
+         const x2 = @min(DET_SIZE, max_x + 1 + pad);
+         const y2 = @min(DET_SIZE, max_y + 1 + pad);
+-
+-        out[box_count] = .{
++        g_det_components[component_count] = .{
+             .x1 = x1,
+             .y1 = (y1 * card_detect.CARD_H) / DET_SIZE,
+             .x2 = x2,
+             .y2 = @min(card_detect.CARD_H, (y2 * card_detect.CARD_H) / DET_SIZE),
+         };
+-        box_count += 1;
++        component_count += 1;
+     }
+ 
+-    if (box_count > 1) std.mem.sort(TextBox, out[0..box_count], {}, lessTextBox);
+-    return box_count;
++    if (component_count == 0) return 0;
++    std.mem.sort(TextBox, g_det_components[0..component_count], {}, lessTextBox);
++
++    // Merge components sharing a text baseline into one recognizer crop.
++    var row_count: usize = 0;
++    for (g_det_components[0..component_count]) |component| {
++        var match: ?usize = null;
++        var best_overlap: usize = 0;
++        const component_h = @max(1, component.y2 - component.y1);
++        const component_center = (component.y1 + component.y2) / 2;
++        for (0..row_count) |ri| {
++            const row = out[ri];
++            const row_h = @max(1, row.y2 - row.y1);
++            const overlap_top = @max(row.y1, component.y1);
++            const overlap_bottom = @min(row.y2, component.y2);
++            if (overlap_bottom <= overlap_top) continue;
++            const overlap = overlap_bottom - overlap_top;
++            const min_h = @min(row_h, component_h);
++            const row_center = (row.y1 + row.y2) / 2;
++            const center_delta = if (row_center > component_center) row_center - component_center else component_center - row_center;
++            if (overlap * 100 >= min_h * 30 and center_delta * 2 <= @max(row_h, component_h)) {
++                if (overlap > best_overlap) {
++                    best_overlap = overlap;
++                    match = ri;
++                }
++            }
++        }
++        if (match) |ri| {
++            out[ri].x1 = @min(out[ri].x1, component.x1);
++            out[ri].y1 = @min(out[ri].y1, component.y1);
++            out[ri].x2 = @max(out[ri].x2, component.x2);
++            out[ri].y2 = @max(out[ri].y2, component.y2);
++        } else if (row_count < MAX_TEXT_BOXES) {
++            out[row_count] = component;
++            row_count += 1;
++        }
++    }
++    if (row_count > 1) std.mem.sort(TextBox, out[0..row_count], {}, lessTextBox);
++    return row_count;
+ }
+ 
+ fn appendJsonEscaped(out_buf: *std.ArrayList(u8), s: []const u8) !void {
+@@ -564,6 +604,67 @@
+     try out_buf.append('"');
+ }
+ 
++fn recognizeSegmentedLine(
++    rgb: *const [card_detect.CARD_W * card_detect.CARD_H * 3]u8,
++    line: *const text_layout.LineLayout,
++    out_line: *std.ArrayList(u8),
++    attempts: *usize,
++) void {
++    // The segmenter already identifies word rectangles. Recognize each word
++    // at its native aspect ratio, then join successful words with spaces.
++    if (line.word_count > 0) {
++        var word_text = std.ArrayList(u8).init(std.heap.c_allocator);
++        defer word_text.deinit();
++        var found_word = false;
++        for (line.words[0..line.word_count]) |word| {
++            word_text.clearRetainingCapacity();
++            attempts.* += 1;
++            recognizeFullLine(rgb, word.x1, word.y1, word.x2, word.y2, &word_text);
++            const token = std.mem.trim(u8, word_text.items, " \t\r\n");
++            if (token.len == 0) continue;
++            if (found_word) out_line.append(' ') catch {};
++            out_line.appendSlice(token) catch {};
++            found_word = true;
++        }
++        if (found_word) return;
++    }
++
++    attempts.* += 1;
++    recognizeFullLine(rgb, line.x1, line.y1, line.x2, line.y2, out_line);
++}
++
++fn appendRecognizedLines(
++    json: *std.ArrayList(u8),
++    first_line: *bool,
++    lines: *const [text_layout.MAX_LINES]text_layout.LineLayout,
++    line_count: usize,
++    attempts: *usize,
++    recognized_count: *usize,
++) !void {
++    var line_text = std.ArrayList(u8).init(std.heap.c_allocator);
++    defer line_text.deinit();
++
++    for (0..line_count) |li| {
++        const line = &lines[li];
++        if (line.x2 <= line.x1 or line.y2 <= line.y1) continue;
++        line_text.clearRetainingCapacity();
++        recognizeSegmentedLine(&g_card_rgb, line, &line_text, attempts);
++        const trimmed = std.mem.trim(u8, line_text.items, " \t\r\n");
++        if (trimmed.len == 0) continue;
++
++        if (!first_line.*) try json.append(',');
++        first_line.* = false;
++        const nx1: f32 = @as(f32, @floatFromInt(line.x1)) / @as(f32, @floatFromInt(card_detect.CARD_W));
++        const ny1: f32 = @as(f32, @floatFromInt(line.y1)) / @as(f32, @floatFromInt(card_detect.CARD_H));
++        const nx2: f32 = @as(f32, @floatFromInt(line.x2)) / @as(f32, @floatFromInt(card_detect.CARD_W));
++        const ny2: f32 = @as(f32, @floatFromInt(line.y2)) / @as(f32, @floatFromInt(card_detect.CARD_H));
++        try std.fmt.format(json.writer(), "{{\"idx\":{d},\"text\":", .{li});
++        try appendJsonEscaped(json, trimmed);
++        try std.fmt.format(json.writer(), ",\"x1\":{d:.3},\"y1\":{d:.3},\"x2\":{d:.3},\"y2\":{d:.3}}}", .{ nx1, ny1, nx2, ny2 });
++        recognized_count.* += 1;
++    }
++}
++
+ export fn Java_com_example_zigidocr_ZigOcrEngine_extractCardOcrJson(
+     env: [*c]c.JNIEnv,
+     _: c.jobject,
+@@ -616,38 +717,36 @@
+ 
+     var json = std.ArrayList(u8).init(std.heap.c_allocator);
+     defer json.deinit();
+-
+-    var line_text = std.ArrayList(u8).init(std.heap.c_allocator);
+-    defer line_text.deinit();
+-
+     json.appendSlice("{\"lines\":[") catch return null;
+     var first_line = true;
++    var attempts: usize = 0;
++    var recognized_count: usize = 0;
+ 
+-    for (0..line_count) |li| {
+-        const line = &g_lines[li];
+-        if (line.x2 <= line.x1) continue;
+-
+-        line_text.clearRetainingCapacity();
+-        recognizeFullLine(&g_card_rgb, line.x1, line.y1, line.x2, line.y2, &line_text);
+-
+-        const trimmed = std.mem.trim(u8, line_text.items, " \t\r\n");
+-        if (trimmed.len == 0) continue;
+-
+-        if (!first_line) json.append(',') catch return null;
+-        first_line = false;
+-
+-        const nx1: f32 = @as(f32, @floatFromInt(line.x1)) / @as(f32, @floatFromInt(card_detect.CARD_W));
+-        const ny1: f32 = @as(f32, @floatFromInt(line.y1)) / @as(f32, @floatFromInt(card_detect.CARD_H));
+-        const nx2: f32 = @as(f32, @floatFromInt(line.x2)) / @as(f32, @floatFromInt(card_detect.CARD_W));
+-        const ny2: f32 = @as(f32, @floatFromInt(line.y2)) / @as(f32, @floatFromInt(card_detect.CARD_H));
+-
+-        std.fmt.format(json.writer(), "{{\"idx\":{d},\"text\":", .{li}) catch return null;
+-        appendJsonEscaped(&json, trimmed) catch return null;
+-        std.fmt.format(json.writer(), ",\"x1\":{d:.3},\"y1\":{d:.3},\"x2\":{d:.3},\"y2\":{d:.3}}}", .{ nx1, ny1, nx2, ny2 }) catch return null;
+-    }
++    appendRecognizedLines(&json, &first_line, &g_lines, line_count, &attempts, &recognized_count) catch return null;
++
++    // DB regions occasionally split into fragments which the recognizer cannot
++    // decode individually. Retry with the independent grayscale row/word
++    // segmenter whenever the detector pass produced no readable text.
++    var fallback_count: usize = 0;
++    if (recognized_count == 0 and detected_text_count > 0) {
++        fallback_count = text_layout.segmentLinesAndWords(&g_card_gray, &g_lines);
++        appendRecognizedLines(&json, &first_line, &g_lines, fallback_count, &attempts, &recognized_count) catch return null;
++    } else if (detected_text_count == 0) {
++        fallback_count = line_count;
++    }
+ 
+     const ms: f32 = @as(f32, @floatFromInt(std.time.nanoTimestamp() - t0)) / 1_000_000.0;
+-    std.fmt.format(json.writer(), "],\"latency_ms\":{d:.2}}}", .{ms}) catch return null;
++    const diag = std.fmt.allocPrint(
++        std.heap.c_allocator,
++        "det={d} fallback={d} attempts={d} read={d} dict={d}",
++        .{ detected_text_count, fallback_count, attempts, recognized_count, g_dict.tokens.items.len },
++    ) catch return null;
++    defer std.heap.c_allocator.free(diag);
++    json.appendSlice("],\"latency_ms\":") catch return null;
++    std.fmt.format(json.writer(), "{d:.2}", .{ms}) catch return null;
++    json.appendSlice(",\"diagnostics\":") catch return null;
++    appendJsonEscaped(&json, diag) catch return null;
++    json.append('}') catch return null;
+     json.append(0) catch return null;
+ 
+     return jni.NewStringUTF.?(env, json.items.ptr);
