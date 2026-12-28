@@ -57,13 +57,158 @@ jobs:
           sed -i 's/&output\[0\]/output[0..].ptr/' IdCardOCR/zig/src/main.zig
           sed -i 's/&corners\[0\]/corners[0..].ptr/' IdCardOCR/zig/src/main.zig
           sed -i 's/ALooper_pollAll(/ALooper_pollOnce(/' IdCardOCR/app/src/main/cpp/native_entry.c
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("IdCardOCR/app/src/main/cpp/camera_bridge.c")
+          src = path.read_text()
+
+          if "#include <jni.h>" not in src:
+              src = src.replace("#include <android/native_window.h>",
+                                "#include <android/native_window.h>\n#include <jni.h>", 1)
+
+          if "ACameraManager_setTorchMode(ACameraManager *manager" not in src:
+              src = src.replace(
+                  '#include <camera/NdkCameraManager.h>',
+                  '#include <camera/NdkCameraManager.h>\n'
+                  '/* API 29+; weak import keeps the application loadable on minSdk 26. */\n'
+                  'extern camera_status_t ACameraManager_setTorchMode(ACameraManager *manager, '
+                  'const char *cameraId, bool enabled) __attribute__((weak));',
+                  1
+              )
+
+          start = src.find("static void permission_result(")
+          end = src.find("int idc_camera_copy_rgba(", start)
+          if start < 0 or end < 0:
+              raise SystemExit("Could not locate the legacy Android permission/torch block.")
+
+          replacement = r"""
+          static void (*g_previous_on_resume)(ANativeActivity *activity);
+
+          static JNIEnv *get_activity_env(ANativeActivity *activity, int *attached) {
+              *attached = 0;
+              if (!activity || !activity->vm) return NULL;
+              JNIEnv *env = NULL;
+              jint rc = (*activity->vm)->GetEnv(activity->vm, (void **)&env, JNI_VERSION_1_6);
+              if (rc == JNI_OK) return env;
+              if (rc != JNI_EDETACHED) return NULL;
+              if ((*activity->vm)->AttachCurrentThread(activity->vm, &env, NULL) != JNI_OK) return NULL;
+              *attached = 1;
+              return env;
+          }
+
+          static void release_activity_env(ANativeActivity *activity, int attached) {
+              if (attached && activity && activity->vm)
+                  (*activity->vm)->DetachCurrentThread(activity->vm);
+          }
+
+          static int camera_permission_granted(ANativeActivity *activity) {
+              int attached = 0;
+              JNIEnv *env = get_activity_env(activity, &attached);
+              if (!env) return 0;
+
+              jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+              jmethodID check = cls ? (*env)->GetMethodID(
+                  env, cls, "checkSelfPermission", "(Ljava/lang/String;)I") : NULL;
+              jstring permission = check ? (*env)->NewStringUTF(
+                  env, "android.permission.CAMERA") : NULL;
+              jint result = -1;
+              if (permission) {
+                  result = (*env)->CallIntMethod(env, activity->clazz, check, permission);
+                  if ((*env)->ExceptionCheck(env)) {
+                      (*env)->ExceptionClear(env);
+                      result = -1;
+                  }
+              }
+              if (permission) (*env)->DeleteLocalRef(env, permission);
+              if (cls) (*env)->DeleteLocalRef(env, cls);
+              release_activity_env(activity, attached);
+              return result == 0; /* PackageManager.PERMISSION_GRANTED */
+          }
+
+          static int request_camera_permission_jni(ANativeActivity *activity) {
+              int attached = 0;
+              JNIEnv *env = get_activity_env(activity, &attached);
+              if (!env) return -1;
+
+              jclass cls = (*env)->GetObjectClass(env, activity->clazz);
+              jmethodID request = cls ? (*env)->GetMethodID(
+                  env, cls, "requestPermissions", "([Ljava/lang/String;I)V") : NULL;
+              jclass string_cls = request ? (*env)->FindClass(env, "java/lang/String") : NULL;
+              jobjectArray permissions = string_cls
+                  ? (*env)->NewObjectArray(env, 1, string_cls, NULL) : NULL;
+              jstring camera = permissions
+                  ? (*env)->NewStringUTF(env, "android.permission.CAMERA") : NULL;
+              int rc = -1;
+
+              if (camera && permissions) {
+                  (*env)->SetObjectArrayElement(env, permissions, 0, camera);
+                  if (!(*env)->ExceptionCheck(env)) {
+                      (*env)->CallVoidMethod(env, activity->clazz, request,
+                                             permissions, (jint)REQUEST_CAMERA_CODE);
+                      rc = (*env)->ExceptionCheck(env) ? -1 : 0;
+                  }
+              }
+              if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+              if (camera) (*env)->DeleteLocalRef(env, camera);
+              if (permissions) (*env)->DeleteLocalRef(env, permissions);
+              if (string_cls) (*env)->DeleteLocalRef(env, string_cls);
+              if (cls) (*env)->DeleteLocalRef(env, cls);
+              release_activity_env(activity, attached);
+              return rc;
+          }
+
+          static void camera_permission_on_resume(ANativeActivity *activity) {
+              if (g_previous_on_resume) g_previous_on_resume(activity);
+              if (!g_permission_done && camera_permission_granted(activity)) {
+                  g_permission_done = 1;
+                  LOGI("Camera permission granted");
+                  start_camera_after_permission(activity);
+              }
+          }
+
+          void idc_camera_request_permission(ANativeActivity *activity) {
+              if (!activity || g_permission_done) return;
+              if (activity->callbacks &&
+                  activity->callbacks->onResume != camera_permission_on_resume) {
+                  g_previous_on_resume = activity->callbacks->onResume;
+                  activity->callbacks->onResume = camera_permission_on_resume;
+              }
+
+              if (camera_permission_granted(activity)) {
+                  g_permission_done = 1;
+                  start_camera_after_permission(activity);
+                  return;
+              }
+
+              if (request_camera_permission_jni(activity) != 0)
+                  LOGE("Could not request CAMERA permission through NativeActivity JNI");
+          }
+
+          int idc_camera_set_torch(int enabled) {
+              if (!g_manager || !g_camera_id) return -1;
+              if (ACameraManager_setTorchMode == NULL) {
+                  LOGI("Torch control is unavailable on this Android API level");
+                  return -1;
+              }
+              camera_status_t status =
+                  ACameraManager_setTorchMode(g_manager, g_camera_id, enabled ? true : false);
+              return status == ACAMERA_OK ? 0 : (int)status;
+          }
+
+          """
+          src = src[:start] + replacement + src[end:]
+          path.write_text(src)
+          PY
+          if grep -Eq 'onRequestPermissionsResult|ANativeActivity_requestPermissions' IdCardOCR/app/src/main/cpp/camera_bridge.c; then
+            echo "::error::Unsupported NativeActivity permission callback remains."
+            exit 1
+          fi
           if grep -Fq 'ALooper_pollAll(' IdCardOCR/app/src/main/cpp/native_entry.c; then
             echo "::error::Obsolete ALooper_pollAll call remains."
             exit 1
           fi
-          echo "----- camera bridge API call sites -----"
-          nl -ba IdCardOCR/app/src/main/cpp/camera_bridge.c | sed -n '1,60p;205,255p'
-          echo "----- end camera bridge diagnostics -----"
           if grep -Fq 'const height: usize = @intCast(height_c);' IdCardOCR/zig/src/main.zig; then
             echo "::error::Unused height local was not removed from the Zig source."
             exit 1
@@ -209,6 +354,11 @@ jobs:
           cp -a "$LITERT_HEADERS_DIR/tflite/." third_party/litert/include/tensorflow/lite/
           mkdir -p third_party/litert/include/tflite
           cp -a "$LITERT_HEADERS_DIR/tflite/." third_party/litert/include/tflite/
+          mkdir -p third_party/litert/include/tensorflow/compiler/mlir/lite/core/c
+          curl --retry 5 --retry-all-errors -fL \
+            "https://raw.githubusercontent.com/tensorflow/tensorflow/v2.19.0/tensorflow/compiler/mlir/lite/core/c/tflite_types.h" \
+            -o third_party/litert/include/tensorflow/compiler/mlir/lite/core/c/tflite_types.h
+          test -s third_party/litert/include/tensorflow/compiler/mlir/lite/core/c/tflite_types.h
           cp "$LITERT_SO" app/src/main/jniLibs/arm64-v8a/libtensorflowlite_jni.so
           test -s third_party/litert/include/tensorflow/lite/c/c_api.h
           test -s app/src/main/jniLibs/arm64-v8a/libtensorflowlite_jni.so
