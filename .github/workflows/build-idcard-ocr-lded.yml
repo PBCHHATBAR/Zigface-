@@ -56,6 +56,14 @@ jobs:
           sed -i '/const height: usize = @intCast(height_c);/d' IdCardOCR/zig/src/main.zig
           sed -i 's/&output\[0\]/output[0..].ptr/' IdCardOCR/zig/src/main.zig
           sed -i 's/&corners\[0\]/corners[0..].ptr/' IdCardOCR/zig/src/main.zig
+          sed -i 's/ALooper_pollAll(/ALooper_pollOnce(/' IdCardOCR/app/src/main/cpp/native_entry.c
+          if grep -Fq 'ALooper_pollAll(' IdCardOCR/app/src/main/cpp/native_entry.c; then
+            echo "::error::Obsolete ALooper_pollAll call remains."
+            exit 1
+          fi
+          echo "----- camera bridge API call sites -----"
+          nl -ba IdCardOCR/app/src/main/cpp/camera_bridge.c | sed -n '1,60p;205,255p'
+          echo "----- end camera bridge diagnostics -----"
           if grep -Fq 'const height: usize = @intCast(height_c);' IdCardOCR/zig/src/main.zig; then
             echo "::error::Unused height local was not removed from the Zig source."
             exit 1
@@ -199,6 +207,8 @@ jobs:
           echo "LiteRT ARM64 runtime: $LITERT_SO"
           mkdir -p third_party/litert/include/tensorflow/lite
           cp -a "$LITERT_HEADERS_DIR/tflite/." third_party/litert/include/tensorflow/lite/
+          mkdir -p third_party/litert/include/tflite
+          cp -a "$LITERT_HEADERS_DIR/tflite/." third_party/litert/include/tflite/
           cp "$LITERT_SO" app/src/main/jniLibs/arm64-v8a/libtensorflowlite_jni.so
           test -s third_party/litert/include/tensorflow/lite/c/c_api.h
           test -s app/src/main/jniLibs/arm64-v8a/libtensorflowlite_jni.so
