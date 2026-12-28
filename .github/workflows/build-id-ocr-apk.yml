@@ -54,14 +54,17 @@ jobs:
           test -f app/build.gradle.kts
           test -f zig/build.zig
 
-      - name: Apply ID OCR v4 runtime corrections
+      - name: Apply ML Kit document scanner and bundled OCR
         shell: bash
         run: |
           set -euo pipefail
-          test -s idocr-v4.patch
-          patch --forward -p1 < idocr-v4.patch
-          grep -q 'fallbackCardBox(uw, uh, sharpness)' zig/src/card_detect.zig
-          grep -q 'recognizeSegmentedLine' zig/src/main.zig
+          test -s idocr-v5.patch.gz.b64
+          base64 --decode idocr-v5.patch.gz.b64 | gzip --decompress > "$RUNNER_TEMP/idocr-v5.patch"
+          patch --dry-run --forward -p4 < "$RUNNER_TEMP/idocr-v5.patch"
+          patch --forward -p4 < "$RUNNER_TEMP/idocr-v5.patch"
+          grep -q 'GmsDocumentScanning.getClient(options)' app/src/main/java/com/example/zigidocr/MainActivity.kt
+          grep -q 'DevanagariTextRecognizerOptions.Builder()' app/src/main/java/com/example/zigidocr/MainActivity.kt
+          grep -q 'play-services-mlkit-document-scanner:16.0.0' app/build.gradle.kts
       - name: Add Zig generated libc-file dependency
         shell: bash
         run: |
