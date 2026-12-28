@@ -1,0 +1,18 @@
+# Private source documents and labels
+datasets/
+private-data/
+*.csv
+*.tsv
+*.jsonl
+
+# Training and export outputs
+runs/
+checkpoints/
+exports/
+*.pt
+*.keras
+*.tflite
+*.onnx
+*. SavedModel/
+__pycache__/
+.venv/

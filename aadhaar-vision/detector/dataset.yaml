@@ -1,0 +1,16 @@
+# Keep the dataset outside the public repository.
+path: ../../datasets/aadhaar_detector
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: card_front
+  1: card_back
+  2: name
+  3: date_of_birth
+  4: gender
+  5: aadhaar_number
+  6: address
+  7: qr_code
+  8: portrait
