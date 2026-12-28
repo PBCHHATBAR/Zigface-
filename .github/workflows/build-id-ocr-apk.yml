@@ -53,6 +53,25 @@ jobs:
           test -f app/build.gradle.kts
           test -f zig/build.zig
 
+      - name: Add Zig generated libc-file dependency
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("zig/build.zig")
+          source = path.read_text()
+          old = "    lib.setLibCFile(libc_file);\\n"
+          new = "    lib.step.dependOn(&wf.step);\\n    lib.setLibCFile(libc_file);\\n"
+          if "lib.step.dependOn(&wf.step);" in source:
+              print("Zig generated-file dependency already present.")
+          elif old in source:
+              path.write_text(source.replace(old, new, 1))
+              print("Added generated libc-file dependency.")
+          else:
+              raise SystemExit("Expected lib.setLibCFile(libc_file) line not found.")
+          PY
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
