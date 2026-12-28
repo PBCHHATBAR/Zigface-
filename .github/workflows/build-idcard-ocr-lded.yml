@@ -197,8 +197,9 @@ jobs:
         run: |
           set -euo pipefail
           zig version
+          # Zig 0.13 does not accept the Android API suffix in this CLI triple; CMake/NDK sets minSdk 26 for the final native library.
           zig build-obj zig/src/main.zig \
-            -target aarch64-linux-android.26 \
+            -target aarch64-linux-android \
             -mcpu=cortex_a55 \
             -O ReleaseFast -fPIC \
             -femit-bin=zig/zig_main.o
