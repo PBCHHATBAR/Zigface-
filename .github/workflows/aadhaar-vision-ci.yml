@@ -42,3 +42,26 @@ jobs:
 
       - name: Check training scripts compile
         run: python -m compileall -q aadhaar-vision/detector aadhaar-vision/ocr
+
+      - name: Inspect existing Android source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_ZIP="ZigFaceBarcodeApp-Offline.zip"
+          test -s "$SOURCE_ZIP"
+          SRC_DIR="$(mktemp -d)"
+          unzip -q "$SOURCE_ZIP" -d "$SRC_DIR"
+          echo "=== PROJECT FILES ==="
+          find "$SRC_DIR" -maxdepth 5 -type f | sort | sed -n '1,160p'
+          echo "=== ZIG BUILD FILE ==="
+          if [ -f "$SRC_DIR/zig/build.zig" ]; then sed -n '1,240p' "$SRC_DIR/zig/build.zig"; fi
+          echo "=== ZIG MAIN IMPORTS AND EXPORTED FUNCTIONS ==="
+          if [ -f "$SRC_DIR/zig/src/main.zig" ]; then
+            grep -nE '(@import|export fn|pub fn|^fn )' "$SRC_DIR/zig/src/main.zig" | sed -n '1,180p'
+            sed -n '1,180p' "$SRC_DIR/zig/src/main.zig"
+          fi
+          echo "=== ANDROID ENGINE ==="
+          ENGINE="$SRC_DIR/app/src/main/java/com/example/zigface/ZigFaceEngine.kt"
+          if [ -f "$ENGINE" ]; then sed -n '1,300p' "$ENGINE"; fi
+          echo "=== MAIN ACTIVITY / CAMERA FILES ==="
+          find "$SRC_DIR/app/src/main" -type f \( -name '*Activity*.kt' -o -name '*Camera*.kt' -o -name '*Scanner*.kt' \) -print
