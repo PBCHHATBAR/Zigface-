@@ -2,15 +2,24 @@
 
 OS-YOLO is an experimental class-agnostic, single-stage detector with visual support embeddings. It makes new-class registration cheap: add a labelled crop to class memory without retraining detector weights. It does not learn general visual concepts from literally one image; the backbone must first be trained on diverse, representative data.
 
+## Visual Prompt Studio (no-code)
+
+A local browser window is now available for people who do not want to write commands:
+
+    pip install -e ".[studio]"
+    run_studio.bat
+
+Or run streamlit run studio.py. Upload one reference photo, draw a box, name the object, and register it. Then upload a new image or use the camera to detect saved objects. Optional ChatGPT image analysis can create a grounded visual description; it requires the user's own OpenAI API key and is only called when the user clicks the analysis button. See STUDIO.md.
+
+The Studio uses YOLOE visual prompts. Registration stores the reference image, bounding box and name; it does not retrain model weights. The saved reference is used to condition future inference.
+
 ## 2.0 changes
 
 - **N-way episodic meta-learning:** each episode samples multiple classes, one support crop per class, and a different query image per class. Query detections are matched against all N episode supports with cross-entropy.
 - **Multi-scale support descriptors:** registration encodes P3/P4/P5 embeddings. Inference compares each detection to the matching scale.
 - **Multi-view prototype memory:** retains up to 12 exemplars per class by default instead of collapsing all views into one mean. Old v1 memories with a single prototype vector remain readable and are upgraded when a new example is registered.
 - **Teacher-to-student distillation:** objectness, box regression and embedding maps can be distilled from a wider teacher into a narrower mobile student.
-- **Safer data augmentation:** support/query colour jitter and horizontal flips are applied; query boxes are mirrored with the image.
-- **Vectorized candidate matching:** candidates at each feature level are matched against all class exemplars in batches, and NMS is performed per predicted class.
-- **Prompt-driven open vocabulary:** an optional YOLO-World v2 bridge can detect text-described objects without custom class training, generate reviewed YOLO pseudo-labels, and fine-tune a specialist detector. See [ZERO_SHOT_PROMPTING.md](ZERO_SHOT_PROMPTING.md).
+- **Prompt-driven open vocabulary:** an optional YOLO-World v2 bridge can detect text-described objects without custom class training, generate reviewed YOLO pseudo-labels, and fine-tune a specialist detector. See ZERO_SHOT_PROMPTING.md.
 
 ## Dataset
 
@@ -31,6 +40,11 @@ Install a PyTorch build appropriate to your CUDA/CPU environment:
 For prompt-based detection and auto-labelling, install the optional open-vocabulary backend:
 
     pip install -e '.[open-vocab]'
+
+For the visual no-code window:
+
+    pip install -e '.[studio]'
+    run_studio.bat
 
 ## Training recipe
 
