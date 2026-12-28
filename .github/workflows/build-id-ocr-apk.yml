@@ -70,6 +70,20 @@ jobs:
               print("Added generated libc-file dependency.")
           else:
               raise SystemExit("Expected lib.setLibCFile(libc_file) line not found.")
+
+          layout_path = Path("zig/src/text_layout.zig")
+          layout = layout_path.read_text()
+          layout_start = "            const bg: i32 = ("
+          layout_end = "                @as(i32, gray[row_off + (x + 4)])) / 6;"
+          if "@divTrunc((" not in layout:
+              if layout.count(layout_start) != 1 or layout.count(layout_end) != 1:
+                  raise SystemExit("Expected signed-int background average expression not found exactly once.")
+              layout = layout.replace(layout_start, "            const bg: i32 = @divTrunc((", 1)
+              layout = layout.replace(layout_end, "                @as(i32, gray[row_off + (x + 4)])), 6);", 1)
+              layout_path.write_text(layout)
+              print("Patched Zig 0.13 signed integer division in text_layout.zig.")
+          else:
+              print("text_layout.zig signed division patch already present.")
           PY
 
       - name: Set up JDK 17
