@@ -47,3 +47,11 @@ def test_save_load_and_delete_visual_prompt(tmp_path: Path):
     assert delete_object(tmp_path, entry["id"])
     assert load_registry(tmp_path) == []
     assert not delete_object(tmp_path, "../")
+
+ 
+def test_box_from_canvas_preserves_scaled_fabric_rectangle():
+    canvas = {"objects": [{
+        "type": "rect", "left": 10, "top": 10, "width": 20, "height": 30,
+        "scaleX": 2, "scaleY": 1.5,
+    }]}
+    assert box_from_canvas(canvas, (200, 100), (100, 50)) == [20.0, 20.0, 60.0, 65.0]

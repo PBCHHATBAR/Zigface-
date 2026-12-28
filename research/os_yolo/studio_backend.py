@@ -141,9 +141,20 @@ def analyse_image_with_chatgpt(image: Image.Image, api_key: str,
             "visual_features": {"type": "array", "items": {"type": "string"}},
             "possible_confusions": {"type": "array", "items": {"type": "string"}},
             "search_prompt": {"type": "string"},
+            "bbox_normalized": {
+                "type": "object",
+                "additionalProperties": False,
+                "properties": {
+                    "x1": {"type": "number"},
+                    "y1": {"type": "number"},
+                    "x2": {"type": "number"},
+                    "y2": {"type": "number"},
+                },
+                "required": ["x1", "y1", "x2", "y2"],
+            },
         },
         "required": ["class_name", "short_label", "description", "visual_features",
-                     "possible_confusions", "search_prompt"],
+                     "possible_confusions", "search_prompt", "bbox_normalized"],
     }
     prompt = (
         "Inspect the uploaded reference image for an object the user wants to register in an object detector. "
@@ -151,7 +162,9 @@ def analyse_image_with_chatgpt(image: Image.Image, api_key: str,
         "dimensions, or parts that cannot be seen. If the user hint is supplied, use it as context but do not "
         "state unsupported details as facts. Return a concise class_name, short_label, description, visible "
         "visual_features, possible_confusions (visually similar objects), and a search_prompt for a visual "
-        "object detector. The user hint is: " + (user_hint.strip() or "No additional hint.")
+        "object detector. Also estimate a tight but complete object bounding box as normalized image coordinates "
+        "x1, y1, x2, y2 between 0 and 1 (origin at top-left). The user will review this approximate box. "
+        "The user hint is: " + (user_hint.strip() or "No additional hint.")
     )
     from openai import OpenAI
     client = OpenAI(api_key=api_key.strip())
@@ -174,6 +187,20 @@ def analyse_image_with_chatgpt(image: Image.Image, api_key: str,
     for key in ("class_name", "short_label", "description", "search_prompt"):
         if not isinstance(data.get(key), str):
             raise RuntimeError(f"The AI response is missing the {key} field.")
+    normalized = data.get("bbox_normalized")
+    if isinstance(normalized, dict):
+        try:
+            coords = [float(normalized[key]) for key in ("x1", "y1", "x2", "y2")]
+            if (all(math.isfinite(v) for v in coords)
+                    and 0 <= coords[0] < coords[2] <= 1
+                    and 0 <= coords[1] < coords[3] <= 1):
+                data["bbox_normalized"] = dict(zip(("x1", "y1", "x2", "y2"), coords))
+            else:
+                data["bbox_normalized"] = None
+        except (KeyError, TypeError, ValueError):
+            data["bbox_normalized"] = None
+    else:
+        data["bbox_normalized"] = None
     return data
 
 

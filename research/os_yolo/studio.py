@@ -54,6 +54,30 @@ def canvas_dimensions(image: Image.Image, max_width: int = 760, max_height: int 
     return image.resize(size), size
 
 
+def initial_canvas_drawing(canvas_size: tuple[int, int], normalized_box):
+    if not isinstance(normalized_box, dict):
+        return None
+    try:
+        x1, y1, x2, y2 = [float(normalized_box[key]) for key in ("x1", "y1", "x2", "y2")]
+        if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
+            return None
+        left, top = x1 * canvas_size[0], y1 * canvas_size[1]
+        width, height = (x2 - x1) * canvas_size[0], (y2 - y1) * canvas_size[1]
+        return {
+            "version": "4.4.0",
+            "objects": [{
+                "type": "rect", "version": "4.4.0",
+                "originX": "left", "originY": "top",
+                "left": left, "top": top, "width": width, "height": height,
+                "fill": "rgba(0, 220, 120, 0.12)", "stroke": "#00dc78",
+                "strokeWidth": 3, "scaleX": 1, "scaleY": 1, "angle": 0,
+                "selectable": True, "hasControls": True,
+            }],
+        }
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def image_bytes(image: Image.Image) -> bytes:
     buffer = io.BytesIO()
     image.save(buffer, format="PNG")
@@ -100,6 +124,14 @@ with register_tab:
                               key="reference_upload")
     reference = open_uploaded(upload)
     if reference is not None:
+        signature = f"{upload.name}:{len(upload.getvalue())}:{hash(upload.getvalue())}"
+        if st.session_state.get("reference_signature") != signature:
+            st.session_state["reference_signature"] = signature
+            st.session_state["ai_spec"] = None
+            st.session_state["ai_bbox_normalized"] = None
+            st.session_state["object_name"] = ""
+            st.session_state["object_description"] = ""
+            st.session_state.canvas_clear_version = st.session_state.get("canvas_clear_version", 0) + 1
         canvas_image, canvas_size = canvas_dimensions(reference)
         left, right = st.columns([1.6, 1])
         with left:
@@ -109,7 +141,11 @@ with register_tab:
                 st.session_state.canvas_clear_version = 0
             canvas_result = st_canvas(
                 fill_color="rgba(0, 220, 120, 0.12)", stroke_width=3, stroke_color="#00dc78",
-                background_image=canvas_image, update_streamlit=True,
+                background_image=canvas_image,
+                initial_drawing=initial_canvas_drawing(
+                    canvas_size, st.session_state.get("ai_bbox_normalized")
+                ),
+                update_streamlit=True,
                 height=canvas_size[1], width=canvas_size[0], drawing_mode="rect",
                 display_toolbar=True,
                 key=f"reference_canvas_{st.session_state.canvas_clear_version}_{upload.name}_{reference.size}",
@@ -133,14 +169,18 @@ with register_tab:
                     with st.spinner("ChatGPT is inspecting visible details…"):
                         spec = analyse_image_with_chatgpt(reference, api_key, ai_model, hint)
                     st.session_state["ai_spec"] = spec
+                    st.session_state["ai_bbox_normalized"] = spec.get("bbox_normalized")
                     st.session_state["object_name"] = spec["class_name"]
                     st.session_state["object_description"] = spec["description"]
-                    st.success("Description prepared. Review and edit it below.")
+                    st.session_state.canvas_clear_version = st.session_state.get("canvas_clear_version", 0) + 1
+                    st.success("AI label and suggested box prepared. Review the box and adjust it if needed.")
                     st.rerun()
                 except Exception as exc:
                     st.error(f"AI analysis failed: {exc}")
             if not api_key.strip():
                 st.caption("Add an API key in the sidebar to enable AI image description. Manual registration still works.")
+            if st.session_state.get("ai_bbox_normalized"):
+                st.info("The green box is ChatGPT's approximate region proposal. Check it carefully and resize it before registration.")
             spec = st.session_state.get("ai_spec")
             if spec:
                 st.markdown("**AI visual features**")
@@ -170,6 +210,7 @@ with register_tab:
                                         reference, bbox, st.session_state.get("ai_spec", {}))
                     st.success(f"Registered '{entry['name']}'. It is ready for detection; the model was not retrained.")
                     st.session_state["ai_spec"] = None
+                    st.session_state["ai_bbox_normalized"] = None
                     st.rerun()
                 except Exception as exc:
                     st.error(f"Could not register object: {exc}")

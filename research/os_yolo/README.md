@@ -7,7 +7,7 @@ OS-YOLO is an experimental class-agnostic, single-stage detector with visual sup
 A local browser window is now available for people who do not want to write commands:
 
     pip install -e ".[studio]"
-    run_studio.bat
+    setup_and_run_studio.bat
 
 Or run streamlit run studio.py. Upload one reference photo, draw a box, name the object, and register it. Then upload a new image or use the camera to detect saved objects. Optional ChatGPT image analysis can create a grounded visual description; it requires the user's own OpenAI API key and is only called when the user clicks the analysis button. See STUDIO.md.
 
@@ -44,7 +44,7 @@ For prompt-based detection and auto-labelling, install the optional open-vocabul
 For the visual no-code window:
 
     pip install -e '.[studio]'
-    run_studio.bat
+    setup_and_run_studio.bat
 
 ## Training recipe
 
@@ -81,3 +81,5 @@ The graph outputs objectness, box values and embeddings at P3/P4/P5. Prototype m
 ## Limitations / honest status
 
 This is a research implementation, not a validated detector. A passing synthetic smoke test only proves code-path execution. There are no real-dataset accuracy, FPS, latency, battery or APK-size results yet. The box loss remains a simple centre-cell Smooth-L1 objective (not full IoU/OTA assignment). The next validation gate is a real dataset with disjoint instances, measuring mAP50-95, novel-class one-shot AP, known/unknown AUROC, latency and RAM on the target Android device.
+
+For a first-time Windows setup, double-click setup_and_run_studio.bat. It creates a virtual environment and installs the dependencies before launching the app.

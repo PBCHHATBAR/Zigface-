@@ -48,3 +48,7 @@ YOLOE inference runs locally. The initial checkpoint download requires internet 
     pytest -q tests/test_studio_backend.py tests/test_open_vocab_utils.py
 
 The tests cover canvas-to-image coordinate conversion, box validation, and registry save/load/delete. They do not replace an end-to-end test with the actual YOLOE weights and a camera image.
+
+## One-click Windows setup
+
+Run setup_and_run_studio.bat. It creates a local virtual environment, installs the Studio dependencies, then opens the browser app. The initial setup downloads PyTorch, Streamlit, Ultralytics and its YOLOE checkpoint, so it needs internet and several gigabytes of free disk space. Subsequent launches reuse the environment.
