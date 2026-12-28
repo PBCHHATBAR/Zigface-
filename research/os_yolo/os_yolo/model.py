@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from dataclasses import dataclass
 from typing import List, Tuple
 
@@ -23,6 +25,7 @@ class ConvBNAct(nn.Sequential):
 
 
 class DWBlock(nn.Module):
+    """Small inverted bottleneck with depthwise spatial mixing."""
     def __init__(self, c1: int, c2: int, stride: int):
         super().__init__()
         hidden = max(c1, c2)
@@ -41,9 +44,12 @@ class DWBlock(nn.Module):
 
 
 class TinyBackbone(nn.Module):
+    """Returns stride-8/16/32 feature maps."""
     def __init__(self, width: float = 1.0):
         super().__init__()
-        c = lambda n: max(16, int(n * width))
+        if width <= 0:
+            raise ValueError("width must be positive")
+        c = lambda n: max(16, int(round(n * width)))
         self.stem = ConvBNAct(3, c(24), 3, 2)
         self.s2 = DWBlock(c(24), c(32), 2)
         self.s3 = nn.Sequential(DWBlock(c(32), c(64), 2), DWBlock(c(64), c(64), 1))
@@ -64,7 +70,7 @@ class DetectionHead(nn.Module):
         super().__init__()
         self.tower = nn.Sequential(ConvBNAct(channels, channels), ConvBNAct(channels, channels))
         self.objectness = nn.Conv2d(channels, 1, 1)
-        self.box = nn.Conv2d(channels, 4, 1)  # dx, dy, log(w*grid_w), log(h*grid_h)
+        self.box = nn.Conv2d(channels, 4, 1)
         self.embedding = nn.Conv2d(channels, embedding_dim, 1)
         nn.init.constant_(self.objectness.bias, -4.0)
 
@@ -74,7 +80,7 @@ class DetectionHead(nn.Module):
 
 
 class OSYolo(nn.Module):
-    """Class-agnostic detector; class names live in external prototype memory."""
+    """Class-agnostic detector with P3/P4/P5 visual embeddings."""
     strides = (8, 16, 32)
 
     def __init__(self, config: OSYoloConfig | None = None):
@@ -98,21 +104,24 @@ class OSYolo(nn.Module):
 
     @torch.no_grad()
     def encode_support(self, crop: Tensor) -> Tensor:
+        """Return normalized [batch, 3 scales, embedding_dim] support descriptors."""
         was_training = self.training
         self.eval()
-        p3, _, _ = self.backbone(crop)
-        feature = self.lat3(p3)
-        feature = self.heads[0].tower(feature)
-        emb = F.normalize(self.heads[0].embedding(feature), dim=1, eps=1e-6)
-        prototype = F.normalize(emb.mean(dim=(2, 3)), dim=1, eps=1e-6)
+        outputs = self.forward(crop)
+        vectors = [F.normalize(level[2].mean(dim=(2, 3)), dim=1, eps=1e-6) for level in outputs]
+        result = torch.stack(vectors, dim=1)
         if was_training:
             self.train()
-        return prototype
+        return F.normalize(result, dim=-1, eps=1e-6)
 
 
-def choose_level(width_height: Tensor) -> int:
-    side = float(width_height.max().detach().cpu())
-    return 0 if side < 0.15 else (1 if side < 0.40 else 2)
+def choose_level(box_wh: Tensor) -> int:
+    side = float(box_wh.max().detach().cpu())
+    if side < 0.15:
+        return 0
+    if side < 0.40:
+        return 1
+    return 2
 
 
 def object_embedding(outputs, batch_index: int, box_xywh: Tensor) -> Tensor:

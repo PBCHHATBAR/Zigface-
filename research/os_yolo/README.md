@@ -1,56 +1,64 @@
-# OS-YOLO — One-Shot Visual Prompt Detector
+# OS-YOLO Nano 2.0 — N-way One-Shot Detector
 
-This is an experimental, class-agnostic, single-stage detector with a visual embedding head. It separates foundation training from adding a new class:
+OS-YOLO is an experimental class-agnostic, single-stage detector with visual support embeddings. It makes new-class registration cheap: add a labelled crop to class memory without retraining detector weights. It does not learn general visual concepts from literally one image; the backbone must first be trained on diverse, representative data.
 
-1. Train the detector and metric embedding on a diverse YOLO-format dataset using support/query episodes.
-2. Register a new class by encoding one labelled crop and saving its prototype.
-3. Detect candidate boxes with the YOLO-style heads, then name candidates by cosine similarity to saved prototypes.
+## 2.0 changes
 
-Adding a class does not update model weights. The model still needs broad pretraining/meta-training; a single support image cannot teach unseen views or appearance variation from nothing.
+- **N-way episodic meta-learning:** each episode samples multiple classes, one support crop per class, and a different query image per class. Query detections are matched against all N episode supports with cross-entropy.
+- **Multi-scale support descriptors:** registration encodes P3/P4/P5 embeddings. Inference compares each detection to the matching scale.
+- **Multi-view prototype memory:** retains up to 12 exemplars per class by default instead of collapsing all views into one mean. Old v1 memories with a single prototype vector remain readable and are upgraded when a new example is registered.
+- **Teacher-to-student distillation:** objectness, box regression and embedding maps can be distilled from a wider teacher into a narrower mobile student.
+- **Safer data augmentation:** support/query colour jitter and horizontal flips are applied; query boxes are mirrored with the image.
+- **Vectorized candidate matching:** candidates at each feature level are matched against all class exemplars in batches, and NMS is performed per predicted class.
 
-## Architecture
+## Dataset
 
-RGB -> tiny depthwise CNN -> P3/P4/P5 feature pyramid -> class-agnostic objectness + box + embedding heads. Candidate embeddings are matched against an external prototype memory. Low-similarity objects are marked unknown.
-
-## Dataset format
+Use the common YOLO directory layout:
 
     dataset/images/train/*.jpg
     dataset/labels/train/*.txt
 
-Each label row is: class_id center_x center_y width height. Coordinates are normalized to 0..1. Every train class used by the episodic sampler must appear in at least two different images.
+Each label line is class_id center_x center_y width height with normalized coordinates in [0,1]. For N-way training, each eligible class must occur in at least two different images and the dataset must have at least --n-way eligible classes. Split by physical instance or capture session to avoid leakage.
 
-## Install
+## Install and test
 
-Install a PyTorch build suitable for the machine, then run:
+Install a PyTorch build appropriate to your CUDA/CPU environment:
 
-    pip install -e .
+    pip install -e '.[test]'
+    pytest -q
 
-## Train
+## Training recipe
 
-    python train.py --images dataset/images/train --labels dataset/labels/train --epochs 80 --batch-size 8 --image-size 320 --out runs/os_yolo.pt
+First train a teacher (larger backbone):
 
-For a smoke run, use --epochs 1 --episodes-per-epoch 16 --batch-size 2 --workers 0.
+    python train.py --images dataset/images/train --labels dataset/labels/train --n-way 3 --width 1.0 --epochs 80 --out runs/os_yolo_teacher.pt
 
-## Register a class
+Then distil a compact student:
 
-The box uses pixel coordinates in the original support image:
+    python train.py --images dataset/images/train --labels dataset/labels/train --n-way 3 --width 0.5 --teacher-weights runs/os_yolo_teacher.pt --distill-weight 0.5 --epochs 80 --out runs/os_yolo_nano.pt
 
-    python register.py --weights runs/os_yolo.pt --image samples/drone.jpg --box 120 80 340 300 --name MyDrone --memory prototypes.json
+The teacher and student must use the same image size and embedding dimension. Use a held-out validation set to evaluate generalization. For a quick pipeline smoke test, use a tiny labelled dataset with at least two images per class, --n-way 2 --image-size 64 --epochs 1 --episodes-per-epoch 4 --batch-size 1 --workers 0.
 
-Repeat with additional views to update the normalized running-mean prototype.
+## Register one example (or add views)
+
+The --box values are pixel coordinates in the original support image:
+
+    python register.py --weights runs/os_yolo_nano.pt --image samples/drone_front.jpg --box 120 80 340 300 --name MyDrone --memory prototypes.json
+
+Register further angles/lighting examples with the same class name. Memory stores multiple per-view P3/P4/P5 descriptors (up to 12 by default).
 
 ## Detect
 
-    python detect.py --weights runs/os_yolo.pt --memory prototypes.json --image samples/test.jpg --out prediction.jpg
+    python detect.py --weights runs/os_yolo_nano.pt --memory prototypes.json --image samples/test.jpg --out prediction.jpg
 
-Calibrate objectness and similarity thresholds on a held-out validation set.
+Calibrate objectness and similarity thresholds against held-out known and unknown objects; similarity is not a probability.
 
 ## Export
 
-    python export_onnx.py --weights runs/os_yolo.pt --out os_yolo.onnx
+    python export_onnx.py --weights runs/os_yolo_nano.pt --out os_yolo.onnx
 
-The ONNX model exposes objectness, raw box values, and embeddings for P3/P4/P5. Prototype memory and post-processing remain application-side.
+The graph outputs objectness, box values and embeddings at P3/P4/P5. Prototype memory, cosine matching and NMS remain host-side. The support descriptor is the spatial mean of each level's normalized embedding map, normalized again per level.
 
-## Status and limitations
+## Limitations / honest status
 
-This is a research baseline, not a trained model. No accuracy, FPS, APK-size, or power claims are made. The current training pipeline uses basic resize augmentation and a simple center assignment/loss. Serious training still needs stronger geometric/colour augmentation, multi-positive assignment, IoU loss, hard-negative mining, validation/calibration, and testing on unseen physical instances. Android/Zig runtime integration is not included in this milestone. The deployment README records the ONNX tensor contract for that next phase.
+This is a research implementation, not a validated detector. A passing synthetic smoke test only proves code-path execution. There are no real-dataset accuracy, FPS, latency, battery or APK-size results yet. The box loss remains a simple centre-cell Smooth-L1 objective (not full IoU/OTA assignment). The next validation gate is a real dataset with disjoint instances, measuring mAP50-95, novel-class one-shot AP, known/unknown AUROC, latency and RAM on the target Android device.
