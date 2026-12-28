@@ -336,15 +336,15 @@ jobs:
           from pathlib import Path
           p = Path("third_party/sentencepiece/src/CMakeLists.txt")
           s = p.read_text()
-          target_line = "target_link_libraries(sentencepiece-static PRIVATE ${SPM_LIBS})"
-          fix = target_line + "\nif (ANDROID)\n  target_link_libraries(sentencepiece-static PUBLIC log)\nendif()"
+          target_line = "target_link_libraries(sentencepiece-static INTERFACE ${SPM_LIBS})"
+          fix = target_line + "\nif (ANDROID)\n  target_link_libraries(sentencepiece-static INTERFACE log)\nendif()"
           if "target_link_libraries(sentencepiece-static PUBLIC log)" not in s:
               if target_line not in s:
                   raise SystemExit("Could not find SentencePiece static target link declaration.")
               s = s.replace(target_line, fix, 1)
               p.write_text(s)
           PY
-          grep -F "target_link_libraries(sentencepiece-static PUBLIC log)" third_party/sentencepiece/src/CMakeLists.txt
+          grep -F "target_link_libraries(sentencepiece-static INTERFACE log)" third_party/sentencepiece/src/CMakeLists.txt
 
       - name: Install LiteRT native C API for fallback segmentation
         working-directory: IdCardOCR
