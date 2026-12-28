@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "os-yolo"
+version = "0.1.0"
+description = "One-shot visual prompting detector research baseline"
+requires-python = ">=3.10"
+dependencies = ["torch>=2.2", "torchvision>=0.17", "Pillow>=10", "numpy>=1.26", "tqdm>=4.66"]
+
+[project.optional-dependencies]
+export = ["onnx>=1.15", "onnxruntime>=1.17"]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["os_yolo*"]
