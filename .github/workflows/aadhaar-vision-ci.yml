@@ -43,24 +43,25 @@ jobs:
       - name: Check training scripts compile
         run: python -m compileall -q aadhaar-vision/detector aadhaar-vision/ocr
 
-      - name: Inspect Android JNI and UI integration points
+      - name: Inspect Android camera screen and native model initialization
         shell: bash
         run: |
           set -euo pipefail
           SRC_DIR="$(mktemp -d)"
           unzip -q ZigFaceBarcodeApp-Offline.zip -d "$SRC_DIR"
-          echo "=== BUILD CONFIG ==="
-          sed -n '1,180p' "$SRC_DIR/zig/build.zig"
-          echo "=== ZIG SOURCE FILES ==="
-          find "$SRC_DIR/zig/src" -maxdepth 1 -type f -printf '%f\n' | sort
-          echo "=== ZIG EXPORTED JNI SYMBOLS ==="
-          grep -nE '^export fn |^pub fn |^fn (init|destroy|process|detect)' "$SRC_DIR/zig/src/main.zig" | tail -100
-          echo "=== ZIG IMPORTS / MODEL SLOTS ==="
-          sed -n '1,125p' "$SRC_DIR/zig/src/main.zig"
-          echo "=== TFLITE INITIALIZATION / JNI INIT ==="
-          grep -nE 'initModels|TfLiteModelCreateFromFile|g_bc|g_det|g_rec|GetOutputTensor' "$SRC_DIR/zig/src/main.zig" | head -100
-          echo "=== KOTLIN MAIN ACTIVITY STRUCTURE ==="
-          ACTIVITY="$SRC_DIR/app/src/main/java/com/example/zigface/MainActivity.kt"
-          grep -nE '^(class |object |data class |private fun |fun |    private fun |    fun )|CameraX|ImageAnalysis|ImageCapture|Preview|setContent|Scaffold|Button|NavHost|Barcode' "$ACTIVITY" | head -160
-          echo "=== ANDROID MANIFEST AND GRADLE ==="
-          grep -nE 'uses-permission|activity|application|ml|tensorflow|camera|material|compose|viewBinding|namespace|minSdk' "$SRC_DIR/app/src/main/AndroidManifest.xml" "$SRC_DIR/app/build.gradle.kts"
+          echo "=== MAIN ACTIVITY (1-300) ==="
+          sed -n '1,300p' "$SRC_DIR/app/src/main/java/com/example/zigface/MainActivity.kt"
+          echo "=== LAYOUT FILES ==="
+          find "$SRC_DIR/app/src/main/res" -type f -maxdepth 4 -print | sort
+          echo "=== MAIN LAYOUT ==="
+          for f in "$SRC_DIR"/app/src/main/res/layout/activity_main.xml; do
+            if [ -f "$f" ]; then sed -n '1,260p' "$f"; fi
+          done
+          echo "=== MANIFEST ==="
+          cat "$SRC_DIR/app/src/main/AndroidManifest.xml"
+          echo "=== APP GRADLE ==="
+          sed -n '1,140p' "$SRC_DIR/app/build.gradle.kts"
+          echo "=== ZIG MODEL INIT ==="
+          sed -n '290,415p' "$SRC_DIR/zig/src/main.zig"
+          echo "=== ZIG BARCODE JNI ==="
+          sed -n '550,660p' "$SRC_DIR/zig/src/main.zig"
