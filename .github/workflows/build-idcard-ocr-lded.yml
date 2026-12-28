@@ -151,10 +151,12 @@ jobs:
           test -s /tmp/ort-aar/jni/arm64-v8a/libonnxruntime.so
           cp /tmp/ort-aar/jni/arm64-v8a/libonnxruntime.so app/src/main/jniLibs/arm64-v8a/
           for header in onnxruntime_c_api.h onnxruntime_cxx_api.h onnxruntime_cxx_inline.h onnxruntime_float16.h; do
-            test -s "third_party/onnxruntime/include/$header"
-            echo "Using vendored ONNX Runtime 1.20.0 header: $header"
+            curl --retry 5 --retry-all-errors -fL \
+              "https://raw.githubusercontent.com/microsoft/onnxruntime/v${ORT_VERSION}/include/onnxruntime/core/session/${header}" \
+              -o "third_party/onnxruntime/include/${header}"
+            test -s "third_party/onnxruntime/include/${header}"
           done
-          printf '%s\n' "1.20.0" > third_party/onnxruntime/HEADER_VERSION
+          printf '%s\n' "${ORT_VERSION}" > third_party/onnxruntime/HEADER_VERSION
           test -s third_party/onnxruntime/include/onnxruntime_cxx_api.h
 
       - name: Install SentencePiece native source
