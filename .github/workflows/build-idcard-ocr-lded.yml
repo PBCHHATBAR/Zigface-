@@ -330,6 +330,21 @@ jobs:
         run: |
           set -euo pipefail
           git clone --depth 1 --branch v0.2.0 https://github.com/google/sentencepiece.git third_party/sentencepiece
+          # The static SentencePiece/protobuf libraries use __android_log_write.
+          # Propagate Android's log library to all CLI/helper targets and app consumers.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("third_party/sentencepiece/src/CMakeLists.txt")
+          s = p.read_text()
+          target_line = "target_link_libraries(sentencepiece-static PRIVATE ${SPM_LIBS})"
+          fix = target_line + "\nif (ANDROID)\n  target_link_libraries(sentencepiece-static PUBLIC log)\nendif()"
+          if "target_link_libraries(sentencepiece-static PUBLIC log)" not in s:
+              if target_line not in s:
+                  raise SystemExit("Could not find SentencePiece static target link declaration.")
+              s = s.replace(target_line, fix, 1)
+              p.write_text(s)
+          PY
+          grep -F "target_link_libraries(sentencepiece-static PUBLIC log)" third_party/sentencepiece/src/CMakeLists.txt
 
       - name: Install LiteRT native C API for fallback segmentation
         working-directory: IdCardOCR
