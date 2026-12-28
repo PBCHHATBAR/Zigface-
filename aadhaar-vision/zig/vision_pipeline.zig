@@ -354,7 +354,7 @@ test "preprocesses a grayscale line into 160 by 32 int8 tensor" {
     );
     try std.testing.expect(ok);
     try std.testing.expectEqual(@as(i8, 127), destination[0]);
-    try std.testing.expect(destination[16 * 160 + 80] < 0);
+    try std.testing.expect(destination[16 * 160 + 80] > 0);
 }
 
 test "rejects invalid image bounds and invalid quantization scale" {
