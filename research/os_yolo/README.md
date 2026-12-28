@@ -10,6 +10,7 @@ OS-YOLO is an experimental class-agnostic, single-stage detector with visual sup
 - **Teacher-to-student distillation:** objectness, box regression and embedding maps can be distilled from a wider teacher into a narrower mobile student.
 - **Safer data augmentation:** support/query colour jitter and horizontal flips are applied; query boxes are mirrored with the image.
 - **Vectorized candidate matching:** candidates at each feature level are matched against all class exemplars in batches, and NMS is performed per predicted class.
+- **Prompt-driven open vocabulary:** an optional YOLO-World v2 bridge can detect text-described objects without custom class training, generate reviewed YOLO pseudo-labels, and fine-tune a specialist detector. See [ZERO_SHOT_PROMPTING.md](ZERO_SHOT_PROMPTING.md).
 
 ## Dataset
 
@@ -26,6 +27,10 @@ Install a PyTorch build appropriate to your CUDA/CPU environment:
 
     pip install -e '.[test]'
     pytest -q
+
+For prompt-based detection and auto-labelling, install the optional open-vocabulary backend:
+
+    pip install -e '.[open-vocab]'
 
 ## Training recipe
 
