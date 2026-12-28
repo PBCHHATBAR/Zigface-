@@ -1,0 +1,8 @@
+{
+  "blank_index": 0,
+  "charset": "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz .,/()-",
+  "input_height": 32,
+  "input_width": 160,
+  "time_steps": 40,
+  "scope": "English letters, digits and basic punctuation only; Indic scripts are not supported in this first model."
+}
