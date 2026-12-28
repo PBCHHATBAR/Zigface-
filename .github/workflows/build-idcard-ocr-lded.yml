@@ -1,0 +1,210 @@
+name: Build Zig ID Card OCR LDED ARM64 APK
+
+on:
+  push:
+    branches:
+      - feature/lded-idcard-ocr
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zig-idcard-lded-\${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: "0.13.0"
+  NDK_VERSION: "27.0.12077973"
+  GRADLE_VERSION: "8.10.2"
+  ORT_VERSION: "1.20.1"
+  LITERT_VERSION: "1.4.1"
+  LITERT_AAR_URL: "https://repo.maven.apache.org/maven2/com/google/ai/edge/litert/litert/1.4.1/litert-1.4.1.aar"
+  ORT_AAR_URL: "https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.20.1/onnxruntime-android-1.20.1.aar"
+  CARD_MODEL_URL: "https://github.com/pynicolas/fairscan-segmentation-model/releases/download/v1.2.0/fairscan-segmentation-model.tflite"
+  CARD_MODEL_LICENSE_URL: "https://github.com/pynicolas/fairscan-segmentation-model/releases/download/v1.2.0/LICENSE.txt"
+  LDED_ONNX_URL: \${{ secrets.LDED_ONNX_URL }}
+
+jobs:
+  build-apk:
+    name: Build Zig + NDK ARM64 debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout branch source
+        uses: actions/checkout@v4
+
+      - name: Reconstruct and verify LDED-optimised source archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/lded-source"
+          cat \
+            build-assets/lded-source.part1.b64 \
+            build-assets/lded-source.part2.b64 \
+            build-assets/lded-source.part3a.b64 \
+            build-assets/lded-source.part3b1.b64 \
+            build-assets/lded-source.part3b2.b64 \
+            build-assets/lded-source.part4.b64 \
+            build-assets/lded-source.part5.b64 \
+            > "$RUNNER_TEMP/lded-source.b64"
+          base64 --decode "$RUNNER_TEMP/lded-source.b64" > "$RUNNER_TEMP/lded-source.tar.xz"
+          echo "64a73c5804726de0eb3da46044ca6f3f8d11290dd0b8f4956439541fb9a5f692  $RUNNER_TEMP/lded-source.tar.xz" | sha256sum --check -
+          tar -tJf "$RUNNER_TEMP/lded-source.tar.xz" >/dev/null
+          tar -xJf "$RUNNER_TEMP/lded-source.tar.xz" -C "$GITHUB_WORKSPACE"
+          test -s IdCardOCR/app/build.gradle.kts
+          test -s IdCardOCR/app/src/main/cpp/CMakeLists.txt
+          test -s IdCardOCR/zig/src/main.zig
+          echo "Verified and extracted LDED-optimised Zig ID OCR source."
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: \${{ env.GRADLE_VERSION }}
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK, NDK and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;\${NDK_VERSION}" \
+            "cmake;3.22.1"
+          echo "ANDROID_NDK=\${ANDROID_SDK_ROOT}/ndk/\${NDK_VERSION}" >> "$GITHUB_ENV"
+          test -d "\${ANDROID_SDK_ROOT}/ndk/\${NDK_VERSION}"
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@v1
+        with:
+          version: \${{ env.ZIG_VERSION }}
+
+      - name: Fetch offline TrOCR printed model assets
+        working-directory: IdCardOCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/trocr
+          curl --retry 5 --retry-all-errors -fL \
+            https://huggingface.co/Xenova/trocr-small-printed/resolve/main/onnx/encoder_model_quantized.onnx \
+            -o app/src/main/assets/trocr/encoder_model_quantized.onnx
+          curl --retry 5 --retry-all-errors -fL \
+            https://huggingface.co/Xenova/trocr-small-printed/resolve/main/onnx/decoder_model_quantized.onnx \
+            -o app/src/main/assets/trocr/decoder_model_quantized.onnx
+          curl --retry 5 --retry-all-errors -fL \
+            https://huggingface.co/microsoft/trocr-small-printed/resolve/main/sentencepiece.bpe.model \
+            -o app/src/main/assets/trocr/sentencepiece.bpe.model
+          test "$(stat -c%s app/src/main/assets/trocr/encoder_model_quantized.onnx)" -gt 10000000
+          test "$(stat -c%s app/src/main/assets/trocr/decoder_model_quantized.onnx)" -gt 10000000
+          test "$(stat -c%s app/src/main/assets/trocr/sentencepiece.bpe.model)" -gt 100000
+          echo "TrOCR offline model assets downloaded."
+
+      - name: Fetch optional LDED four-corner model
+        working-directory: IdCardOCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          if [ -n "\${LDED_ONNX_URL:-}" ]; then
+            curl --retry 5 --retry-all-errors -fL "$LDED_ONNX_URL" \
+              -o app/src/main/assets/lded.onnx
+            MODEL_BYTES="$(stat -c%s app/src/main/assets/lded.onnx)"
+            test "$MODEL_BYTES" -gt 500000
+            test "$MODEL_BYTES" -lt 52428800
+            echo "LDED ONNX model bundled (\${MODEL_BYTES} bytes)."
+          else
+            echo "::warning::LDED_ONNX_URL is not set. APK will use the FairScan fallback; LDED weights are not included in the upstream public repository."
+          fi
+
+      - name: Fetch FairScan document-segmentation fallback model
+        working-directory: IdCardOCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets/licenses
+          curl --retry 5 --retry-all-errors -fL "$CARD_MODEL_URL" \
+            -o app/src/main/assets/card_segmenter.tflite
+          curl --retry 5 --retry-all-errors -fL "$CARD_MODEL_LICENSE_URL" \
+            -o app/src/main/assets/licenses/card-segmentation-GPL-3.0.txt
+          test "$(stat -c%s app/src/main/assets/card_segmenter.tflite)" -gt 1000000
+
+      - name: Install ONNX Runtime native ARM64 library and headers
+        working-directory: IdCardOCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/onnxruntime/include app/src/main/jniLibs/arm64-v8a /tmp/ort-aar
+          curl --retry 5 --retry-all-errors -fL "$ORT_AAR_URL" -o /tmp/ort.aar
+          unzip -q /tmp/ort.aar 'jni/arm64-v8a/libonnxruntime.so' -d /tmp/ort-aar
+          test -s /tmp/ort-aar/jni/arm64-v8a/libonnxruntime.so
+          cp /tmp/ort-aar/jni/arm64-v8a/libonnxruntime.so app/src/main/jniLibs/arm64-v8a/
+          for header in onnxruntime_c_api.h onnxruntime_cxx_api.h onnxruntime_cxx_inline.h; do
+            curl --retry 5 --retry-all-errors -fL \
+              "https://raw.githubusercontent.com/microsoft/onnxruntime/v\${ORT_VERSION}/include/onnxruntime/core/session/\${header}" \
+              -o "third_party/onnxruntime/include/\${header}"
+          done
+          test -s third_party/onnxruntime/include/onnxruntime_cxx_api.h
+
+      - name: Install SentencePiece native source
+        working-directory: IdCardOCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch v0.2.0 https://github.com/google/sentencepiece.git third_party/sentencepiece
+
+      - name: Install LiteRT native C API for fallback segmentation
+        working-directory: IdCardOCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/litert/include app/src/main/jniLibs/arm64-v8a /tmp/litert-aar
+          curl --retry 5 --retry-all-errors -fL "$LITERT_AAR_URL" -o /tmp/litert.aar
+          unzip -q /tmp/litert.aar 'headers/*' 'jni/arm64-v8a/libtensorflowlite_jni.so' -d /tmp/litert-aar
+          test -s /tmp/litert-aar/headers/tensorflow/lite/c/c_api.h
+          test -s /tmp/litert-aar/jni/arm64-v8a/libtensorflowlite_jni.so
+          cp -a /tmp/litert-aar/headers/. third_party/litert/include/
+          cp /tmp/litert-aar/jni/arm64-v8a/libtensorflowlite_jni.so app/src/main/jniLibs/arm64-v8a/
+
+      - name: Compile Zig application object for Android ARM64
+        working-directory: IdCardOCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          zig version
+          zig build-obj zig/src/main.zig \
+            -target aarch64-linux-android.26 \
+            -mcpu=cortex_a55 \
+            -O ReleaseFast -fPIC \
+            -femit-bin=zig/zig_main.o
+          test -s zig/zig_main.o
+
+      - name: Build ARM64 debug APK
+        run: gradle --no-daemon --stacktrace -p IdCardOCR assembleDebug
+
+      - name: Verify APK and package ABI
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK='IdCardOCR/app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$APK"
+          ls -lh "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -E "package:|sdkVersion|targetSdkVersion"
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libidcard_native.so'
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZigIdCardOCR-LDED-ARM64-Debug-APK
+          path: IdCardOCR/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
