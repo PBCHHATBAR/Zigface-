@@ -54,16 +54,19 @@ jobs:
           tar -xJf "$RUNNER_TEMP/lded-source.tar.xz" -C "$GITHUB_WORKSPACE"
           # Remove an unused local introduced in the packed Zig preprocessing source.
           sed -i '/const height: usize = @intCast(height_c);/d' IdCardOCR/zig/src/main.zig
+          sed -i 's/&output\[0\]/output[0..].ptr/' IdCardOCR/zig/src/main.zig
+          sed -i 's/&corners\[0\]/corners[0..].ptr/' IdCardOCR/zig/src/main.zig
           if grep -Fq 'const height: usize = @intCast(height_c);' IdCardOCR/zig/src/main.zig; then
             echo "::error::Unused height local was not removed from the Zig source."
+            exit 1
+          fi
+          if grep -Fq '&output[0]' IdCardOCR/zig/src/main.zig || grep -Fq '&corners[0]' IdCardOCR/zig/src/main.zig; then
+            echo "::error::Single-item pointer remains at a C many-pointer call site."
             exit 1
           fi
           test -s IdCardOCR/app/build.gradle.kts
           test -s IdCardOCR/app/src/main/cpp/CMakeLists.txt
           test -s IdCardOCR/zig/src/main.zig
-          echo "----- Zig C bridge call sites -----"
-          nl -ba IdCardOCR/zig/src/main.zig | sed -n '345,365p;468,486p'
-          echo "----- end Zig call sites -----"
           echo "Verified and extracted LDED-optimised Zig ID OCR source."
 
       - name: Set up JDK 17
