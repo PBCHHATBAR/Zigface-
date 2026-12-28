@@ -16,7 +16,7 @@ from ultralytics import YOLO
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", type=Path, default=Path(__file__).with_name("dataset.yaml"))
-    parser.add_argument("--model", default="yolo11n.pt", help="Nano checkpoint or model YAML")
+    parser.add_argument("--model", default="yolo11n.pt", help="Nano checkpoint or compatible model YAML")
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--imgsz", type=int, default=640)
     parser.add_argument("--batch", type=int, default=16)
@@ -28,42 +28,64 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def validate_dataset(data_file: Path) -> dict:
-    data_file = data_file.resolve()
-    if not data_file.is_file():
-        raise SystemExit(f"Dataset YAML not found: {data_file}")
+def resolve_dataset(data_file: Path, resolved_file: Path) -> tuple[dict, Path]:
+    data_file = data_file.resolve(strict=True)
     with data_file.open("r", encoding="utf-8") as handle:
         data = yaml.safe_load(handle)
+
     if not isinstance(data, dict) or not all(key in data for key in ("path", "train", "val", "names")):
         raise SystemExit("Dataset YAML must define path, train, val and names.")
+    if not isinstance(data["names"], (dict, list)) or len(data["names"]) != 9:
+        raise SystemExit("Expected exactly 9 detector classes; keep IDs aligned with dataset.yaml.")
+
     base = Path(data["path"])
     if not base.is_absolute():
         base = (data_file.parent / base).resolve()
-    for split in ("train", "val"):
-        split_path = Path(data[split])
+    else:
+        base = base.resolve()
+
+    resolved = dict(data)
+    resolved["path"] = str(base)
+    for split in ("train", "val", "test"):
+        configured = data.get(split)
+        if not configured:
+            if split in ("train", "val"):
+                raise SystemExit(f"Dataset YAML is missing required {split} split.")
+            resolved.pop(split, None)
+            continue
+
+        split_path = Path(configured)
         if not split_path.is_absolute():
             split_path = base / split_path
-        if not split_path.exists():
+        split_path = split_path.resolve()
+        if not split_path.is_dir():
+            if split == "test":
+                resolved.pop("test", None)
+                continue
             raise SystemExit(f"Missing {split} split directory: {split_path}")
-    names = data["names"]
-    if len(names) != 9:
-        raise SystemExit("Expected exactly 9 classes; keep IDs aligned with dataset.yaml.")
-    return data
+        resolved[split] = str(split_path)
+
+    resolved_file.parent.mkdir(parents=True, exist_ok=True)
+    resolved_file.write_text(yaml.safe_dump(resolved, sort_keys=False), encoding="utf-8")
+    return resolved, resolved_file
 
 
 def main() -> None:
     args = parse_args()
-    data = validate_dataset(args.data)
     args.project.mkdir(parents=True, exist_ok=True)
+    resolved_data, resolved_yaml = resolve_dataset(
+        args.data,
+        args.project / f"{args.name}-resolved-dataset.yaml",
+    )
 
     model = YOLO(args.model)
     train_kwargs = {
-        "data": str(args.data.resolve()),
+        "data": str(resolved_yaml),
         "epochs": args.epochs,
         "imgsz": args.imgsz,
         "batch": args.batch,
         "workers": args.workers,
-        "project": str(args.project),
+        "project": str(args.project.resolve()),
         "name": args.name,
         "seed": 42,
         "deterministic": True,
@@ -80,16 +102,10 @@ def main() -> None:
         raise SystemExit(f"Training completed but best checkpoint is missing: {best}")
 
     trained = YOLO(str(best))
-    test_dir = Path(data.get("test", ""))
-    if not test_dir.is_absolute():
-        root = Path(data["path"])
-        if not root.is_absolute():
-            root = (args.data.resolve().parent / root).resolve()
-        test_dir = root / test_dir
-    split = "test" if test_dir.exists() else "val"
-    metrics = trained.val(data=str(args.data.resolve()), split=split, imgsz=args.imgsz)
+    evaluation_split = "test" if resolved_data.get("test") else "val"
+    metrics = trained.val(data=str(resolved_yaml), split=evaluation_split, imgsz=args.imgsz)
     print(f"Best checkpoint: {best}")
-    print(f"Evaluation split: {split}")
+    print(f"Evaluation split: {evaluation_split}")
     print(f"mAP50-95: {metrics.box.map:.4f}; mAP50: {metrics.box.map50:.4f}")
 
     if args.export_litert:
@@ -98,7 +114,7 @@ def main() -> None:
             imgsz=args.imgsz,
             batch=1,
             quantize=8,
-            data=str(args.data.resolve()),
+            data=str(resolved_yaml),
         )
         exported_path = Path(exported)
         if not exported_path.is_file() or exported_path.stat().st_size == 0:
