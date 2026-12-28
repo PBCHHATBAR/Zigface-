@@ -54,6 +54,14 @@ jobs:
           test -f app/build.gradle.kts
           test -f zig/build.zig
 
+      - name: Apply ID OCR v4 runtime corrections
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s idocr-v4.patch
+          patch --forward -p1 < idocr-v4.patch
+          grep -q 'fallbackCardBox(uw, uh, sharpness)' zig/src/card_detect.zig
+          grep -q 'recognizeSegmentedLine' zig/src/main.zig
       - name: Add Zig generated libc-file dependency
         shell: bash
         run: |
