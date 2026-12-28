@@ -129,19 +129,21 @@ pub fn decodeYolo(
             width <= 0.0 or height <= 0.0)
             continue;
 
-        const x1 = std.math.clamp((cx - width * 0.5 - pad_x) / scale, 0.0, @as(f32, @floatFromInt(image_width)));
-        const y1 = std.math.clamp((cy - height * 0.5 - pad_y) / scale, 0.0, @as(f32, @floatFromInt(image_height)));
-        const x2 = std.math.clamp((cx + width * 0.5 - pad_x) / scale, 0.0, @as(f32, @floatFromInt(image_width)));
-        const y2 = std.math.clamp((cy + height * 0.5 - pad_y) / scale, 0.0, @as(f32, @floatFromInt(image_height)));
+        const image_w_f = @as(f32, @floatFromInt(image_width));
+        const image_h_f = @as(f32, @floatFromInt(image_height));
+        const x1 = std.math.clamp((cx - width * 0.5 - pad_x) / scale, 0.0, image_w_f);
+        const y1 = std.math.clamp((cy - height * 0.5 - pad_y) / scale, 0.0, image_h_f);
+        const x2 = std.math.clamp((cx + width * 0.5 - pad_x) / scale, 0.0, image_w_f);
+        const y2 = std.math.clamp((cy + height * 0.5 - pad_y) / scale, 0.0, image_h_f);
         if (x2 <= x1 or y2 <= y1) continue;
 
         insertByScore(&candidates, &candidate_count, .{
             .class_id = best_class,
             .score = best_score,
-            .x1 = x1 / @as(f32, @floatFromInt(image_width)),
-            .y1 = y1 / @as(f32, @floatFromInt(image_height)),
-            .x2 = x2 / @as(f32, @floatFromInt(image_width)),
-            .y2 = y2 / @as(f32, @floatFromInt(image_height)),
+            .x1 = x1 / image_w_f,
+            .y1 = y1 / image_h_f,
+            .x2 = x2 / image_w_f,
+            .y2 = y2 / image_h_f,
         });
     }
 
@@ -192,8 +194,8 @@ pub fn preprocessGrayLine(
 
     const left: usize = @intFromFloat(@floor(left_n * @as(f32, @floatFromInt(source_width))));
     const top: usize = @intFromFloat(@floor(top_n * @as(f32, @floatFromInt(source_height))));
-    const right: usize = @min(source_width, @as(usize, @intFromFloat(@ceil(right_n * @as(f32, @floatFromInt(source_width))))));
-    const bottom: usize = @min(source_height, @as(usize, @intFromFloat(@ceil(bottom_n * @as(f32, @floatFromInt(source_height))))));
+    const right = @min(source_width, @as(usize, @intFromFloat(@ceil(right_n * @as(f32, @floatFromInt(source_width))))));
+    const bottom = @min(source_height, @as(usize, @intFromFloat(@ceil(bottom_n * @as(f32, @floatFromInt(source_height))))));
     if (right <= left or bottom <= top) return false;
 
     const crop_width = right - left;
@@ -209,7 +211,7 @@ pub fn preprocessGrayLine(
 
     for (0..out_height) |oy| {
         for (0..out_width) |ox| {
-            var gray: f32 = 255.0; // white padding
+            var gray: f32 = 255.0;
             if (ox >= pad_left and ox < pad_left + resized_width and
                 oy >= pad_top and oy < pad_top + resized_height)
             {
@@ -296,17 +298,7 @@ test "decodes a channel-first YOLO region to normalized coordinates" {
     values[4 + 2] = 0.91;
     var output: [8]Region = undefined;
     const count = decodeYolo(
-        &values,
-        9,
-        1,
-        .channels_first,
-        640,
-        640,
-        640,
-        640,
-        0.5,
-        0.45,
-        &output,
+        &values, 9, 1, .channels_first, 640, 640, 640, 640, 0.5, 0.45, &output,
     );
     try std.testing.expectEqual(@as(usize, 1), count);
     try std.testing.expectEqual(@as(usize, 2), output[0].class_id);
@@ -314,38 +306,28 @@ test "decodes a channel-first YOLO region to normalized coordinates" {
     try std.testing.expectApproxEqAbs(@as(f32, 0.75), output[0].x2, 0.001);
 }
 
-test "suppresses overlapping duplicates but preserves different classes" {
-    var values = [_]f32{0} ** (13 * 2);
-    for (0..2) |anchor| {
-        values[anchor] = 320;
-        values[2 + anchor] = 320;
-        values[4 + anchor] = 200;
-        values[6 + anchor] = 180;
+test "suppresses same-class overlaps and keeps different classes" {
+    var values = [_]f32{0} ** (13 * 3);
+    for (0..3) |anchor| {
+        const base = anchor * 13;
+        values[base + 0] = 320;
+        values[base + 1] = 320;
+        values[base + 2] = 200;
+        values[base + 3] = 180;
     }
-    values[8 + 0] = 0.9;
-    values[8 + 1] = 0.85;
-    values[9 + 0] = 0.1;
-    values[9 + 1] = 0.1;
+    values[4] = 0.90; // first box, class 0
+    values[13 + 4] = 0.85; // duplicate, class 0
+    values[26 + 5] = 0.88; // same box, class 1; not suppressed by class-aware NMS
 
     var output: [8]Region = undefined;
     const count = decodeYolo(
-        &values,
-        9,
-        2,
-        .anchors_first,
-        640,
-        640,
-        640,
-        640,
-        0.5,
-        0.45,
-        &output,
+        &values, 9, 3, .anchors_first, 640, 640, 640, 640, 0.5, 0.45, &output,
     );
-    try std.testing.expectEqual(@as(usize, 1), count);
+    try std.testing.expectEqual(@as(usize, 2), count);
 }
 
 test "greedy CTC collapses repeats and blanks" {
-    const classes = 4; // blank, '0', '1', '2'
+    const classes = 4;
     var logits = [_]i8{-20} ** (4 * classes);
     logits[0 * classes + 1] = 20;
     logits[1 * classes + 1] = 18;
@@ -366,13 +348,9 @@ test "preprocesses a grayscale line into 160 by 32 int8 tensor" {
     };
     var destination: [160 * 32]i8 = undefined;
     const ok = preprocessGrayLine(
-        &source,
-        4,
-        4,
+        &source, 4, 4,
         .{ .x1 = 0.0, .y1 = 0.0, .x2 = 1.0, .y2 = 1.0 },
-        1.0 / 127.0,
-        0,
-        &destination,
+        1.0 / 127.0, 0, &destination,
     );
     try std.testing.expect(ok);
     try std.testing.expectEqual(@as(i8, 127), destination[0]);
@@ -382,21 +360,13 @@ test "preprocesses a grayscale line into 160 by 32 int8 tensor" {
 test "rejects invalid image bounds and invalid quantization scale" {
     var destination: [160 * 32]i8 = undefined;
     try std.testing.expect(!preprocessGrayLine(
-        &[_]u8{ 0, 0, 0, 0 },
-        4,
-        4,
+        &[_]u8{ 0, 0, 0, 0 }, 4, 4,
         .{ .x1 = 0.8, .y1 = 0.8, .x2 = 0.2, .y2 = 0.2 },
-        0.1,
-        0,
-        &destination,
+        0.1, 0, &destination,
     ));
     try std.testing.expect(!preprocessGrayLine(
-        &[_]u8{ 0, 0, 0, 0 },
-        4,
-        4,
+        &[_]u8{ 0, 0, 0, 0 }, 4, 4,
         .{ .x1 = 0, .y1 = 0, .x2 = 1, .y2 = 1 },
-        0,
-        0,
-        &destination,
+        0, 0, &destination,
     ));
 }
