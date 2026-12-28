@@ -81,10 +81,10 @@ jobs:
           sdkmanager \
             "platforms;android-35" \
             "build-tools;35.0.0" \
-            "ndk;\${NDK_VERSION}" \
+            "ndk;${NDK_VERSION}" \
             "cmake;3.22.1"
-          echo "ANDROID_NDK=\${ANDROID_SDK_ROOT}/ndk/\${NDK_VERSION}" >> "$GITHUB_ENV"
-          test -d "\${ANDROID_SDK_ROOT}/ndk/\${NDK_VERSION}"
+          echo "ANDROID_NDK=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          test -d "${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
 
       - name: Install Zig
         uses: mlugg/setup-zig@v1
@@ -117,13 +117,13 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p app/src/main/assets
-          if [ -n "\${LDED_ONNX_URL:-}" ]; then
+          if [ -n "${LDED_ONNX_URL:-}" ]; then
             curl --retry 5 --retry-all-errors -fL "$LDED_ONNX_URL" \
               -o app/src/main/assets/lded.onnx
             MODEL_BYTES="$(stat -c%s app/src/main/assets/lded.onnx)"
             test "$MODEL_BYTES" -gt 500000
             test "$MODEL_BYTES" -lt 52428800
-            echo "LDED ONNX model bundled (\${MODEL_BYTES} bytes)."
+            echo "LDED ONNX model bundled (${MODEL_BYTES} bytes)."
           else
             echo "::warning::LDED_ONNX_URL is not set. APK will use the FairScan fallback; LDED weights are not included in the upstream public repository."
           fi
@@ -152,8 +152,8 @@ jobs:
           cp /tmp/ort-aar/jni/arm64-v8a/libonnxruntime.so app/src/main/jniLibs/arm64-v8a/
           for header in onnxruntime_c_api.h onnxruntime_cxx_api.h onnxruntime_cxx_inline.h; do
             curl --retry 5 --retry-all-errors -fL \
-              "https://raw.githubusercontent.com/microsoft/onnxruntime/v\${ORT_VERSION}/include/onnxruntime/core/session/\${header}" \
-              -o "third_party/onnxruntime/include/\${header}"
+              "https://raw.githubusercontent.com/microsoft/onnxruntime/v${ORT_VERSION}/include/onnxruntime/core/session/${header}" \
+              -o "third_party/onnxruntime/include/${header}"
           done
           test -s third_party/onnxruntime/include/onnxruntime_cxx_api.h
 
