@@ -19,7 +19,7 @@ env:
   GRADLE_VERSION: "8.10.2"
   ORT_VERSION: "1.20.0"
   LITERT_VERSION: "1.4.1"
-  LITERT_AAR_URL: "https://repo.maven.apache.org/maven2/com/google/ai/edge/litert/litert/1.4.1/litert-1.4.1.aar"
+  LITERT_AAR_URL: "https://dl.google.com/dl/android/maven2/com/google/ai/edge/litert/litert/1.4.1/litert-1.4.1.aar"
   ORT_AAR_URL: "https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.20.0/onnxruntime-android-1.20.0.aar"
   CARD_MODEL_URL: "https://github.com/pynicolas/fairscan-segmentation-model/releases/download/v1.2.0/fairscan-segmentation-model.tflite"
   CARD_MODEL_LICENSE_URL: "https://github.com/pynicolas/fairscan-segmentation-model/releases/download/v1.2.0/LICENSE.txt"
