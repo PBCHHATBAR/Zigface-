@@ -207,7 +207,7 @@ jobs:
           zig build-obj zig/src/main.zig \
             -target aarch64-linux-android \
             -mcpu=cortex_a55 \
-            -O ReleaseFast -fPIC \
+            -O ReleaseFast -fPIC -lc \
             -femit-bin=zig/zig_main.o
           test -s zig/zig_main.o
 
