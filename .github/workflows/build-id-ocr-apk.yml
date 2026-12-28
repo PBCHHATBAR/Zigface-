@@ -61,8 +61,8 @@ jobs:
           from pathlib import Path
           path = Path("zig/build.zig")
           source = path.read_text()
-          old = "    lib.setLibCFile(libc_file);\\n"
-          new = "    lib.step.dependOn(&wf.step);\\n    lib.setLibCFile(libc_file);\\n"
+          old = "    lib.setLibCFile(libc_file);\n"
+          new = "    lib.step.dependOn(&wf.step);\n    lib.setLibCFile(libc_file);\n"
           if "lib.step.dependOn(&wf.step);" in source:
               print("Zig generated-file dependency already present.")
           elif old in source:
