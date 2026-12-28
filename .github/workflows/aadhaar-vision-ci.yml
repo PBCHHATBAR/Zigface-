@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   static-checks:
-    name: Zig validator and Python syntax
+    name: Zig pipeline, Python and synthetic dataset
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -32,36 +32,56 @@ jobs:
         with:
           version: "0.13.0"
 
-      - name: Test offline Aadhaar validator
+      - name: Test offline Aadhaar checksum validator
         run: zig test aadhaar-vision/zig/aadhaar_validator.zig
+
+      - name: Test YOLO decoding, crop preprocessing and CTC decoding
+        run: zig test aadhaar-vision/zig/vision_pipeline.zig
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
 
-      - name: Check training scripts compile
-        run: python -m compileall -q aadhaar-vision/detector aadhaar-vision/ocr
+      - name: Install dataset smoke-test dependencies
+        run: python -m pip install --disable-pip-version-check "Pillow>=10,<13" "PyYAML>=6,<7"
 
-      - name: Inspect Android camera screen and native model initialization
-        shell: bash
+      - name: Check training scripts compile
+        run: python -m compileall -q aadhaar-vision/detector aadhaar-vision/ocr aadhaar-vision/dataset
+
+      - name: Generate fictional, non-valid smoke-test documents
         run: |
-          set -euo pipefail
-          SRC_DIR="$(mktemp -d)"
-          unzip -q ZigFaceBarcodeApp-Offline.zip -d "$SRC_DIR"
-          echo "=== MAIN ACTIVITY (1-300) ==="
-          sed -n '1,300p' "$SRC_DIR/app/src/main/java/com/example/zigface/MainActivity.kt"
-          echo "=== LAYOUT FILES ==="
-          find "$SRC_DIR/app/src/main/res" -type f -maxdepth 4 -print | sort
-          echo "=== MAIN LAYOUT ==="
-          for f in "$SRC_DIR"/app/src/main/res/layout/activity_main.xml; do
-            if [ -f "$f" ]; then sed -n '1,260p' "$f"; fi
-          done
-          echo "=== MANIFEST ==="
-          cat "$SRC_DIR/app/src/main/AndroidManifest.xml"
-          echo "=== APP GRADLE ==="
-          sed -n '1,140p' "$SRC_DIR/app/build.gradle.kts"
-          echo "=== ZIG MODEL INIT ==="
-          sed -n '290,415p' "$SRC_DIR/zig/src/main.zig"
-          echo "=== ZIG BARCODE JNI ==="
-          sed -n '550,660p' "$SRC_DIR/zig/src/main.zig"
+          python aadhaar-vision/dataset/generate_synthetic.py \
+            --output "$RUNNER_TEMP/aadhaar-synthetic" \
+            --train 12 --val 4 --test 4
+
+      - name: Validate generated YOLO dataset and privacy guardrails
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import yaml
+
+          root = Path("$RUNNER_TEMP/aadhaar-synthetic")
+          config = yaml.safe_load((root / "dataset.yaml").read_text())
+          assert len(config["names"]) == 9
+          for split, count in (("train", 12), ("val", 4), ("test", 4)):
+              images = sorted((root / "images" / split).glob("*.jpg"))
+              labels = sorted((root / "labels" / split).glob("*.txt"))
+              assert len(images) == count, (split, len(images))
+              assert len(labels) == count, (split, len(labels))
+              for label in labels:
+                  for line in label.read_text().splitlines():
+                      parts = line.split()
+                      assert len(parts) == 5, (label.name, line)
+                      cls = int(parts[0])
+                      coords = [float(value) for value in parts[1:]]
+                      assert 0 <= cls < 9
+                      assert all(0.0 <= value <= 1.0 for value in coords)
+                      assert coords[2] > 0 and coords[3] > 0
+          all_text = " ".join(
+              p.read_text(errors="ignore")
+              for p in (root / "labels").rglob("*.txt")
+          )
+          assert "SYNTHETIC - NOT VALID" not in all_text
+          print("Synthetic YOLO dataset: labels and normalized boxes OK.")
+          PY
