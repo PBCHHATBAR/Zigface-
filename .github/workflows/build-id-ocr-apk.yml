@@ -1,0 +1,181 @@
+name: Build Zig ID Card OCR APK
+
+on:
+  push:
+    branches: [feature/id-card-ocr-v2]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: zig-id-ocr-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: "0.13.0"
+  NDK_VERSION: "27.0.12077973"
+  TFLITE_DIST_URL: "https://github.com/ValYouW/tflite-dist/releases/download/v2.18.0/tflite-dist-2.18.0.zip"
+  PPOCR_REC_URL: "https://huggingface.co/litert-community/PP-OCRv5-LiteRT/resolve/main/ppocr_rec_fp16.tflite"
+  PPOCR_DICT_URL: "https://huggingface.co/litert-community/PP-OCRv5-LiteRT/resolve/main/ppocrv5_dict.txt"
+
+jobs:
+  build-apk:
+    name: Build arm64-v8a debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Extract uploaded source ZIP when repository contains only the archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -f settings.gradle.kts ]]; then
+            if [[ -f ZigIdCardOcrApp-v2-fixed.zip ]]; then
+              unzip -oq ZigIdCardOcrApp-v2-fixed.zip -d "$GITHUB_WORKSPACE"
+            elif [[ -f ZigIdCardOcrApp-v2.zip ]]; then
+              unzip -oq ZigIdCardOcrApp-v2.zip -d "$GITHUB_WORKSPACE"
+            else
+              echo "Project files or source ZIP were not found at repository root."
+              exit 1
+            fi
+          fi
+          test -f settings.gradle.kts
+          test -f app/build.gradle.kts
+          test -f zig/build.zig
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.10.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android platform, build tools, and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;${NDK_VERSION}"
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v1
+        with:
+          version: ${{ env.ZIG_VERSION }}
+
+      - name: Download and prepare TensorFlow Lite C libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/tflite_c/include app/src/main/jniLibs/arm64-v8a
+          curl --fail --location --retry 3 "$TFLITE_DIST_URL" -o "$RUNNER_TEMP/tflite-dist.zip"
+          mkdir -p "$RUNNER_TEMP/tflite-dist"
+          unzip -oq "$RUNNER_TEMP/tflite-dist.zip" -d "$RUNNER_TEMP/tflite-dist"
+
+          HEADER_PATH="$(find "$RUNNER_TEMP/tflite-dist" -type f -path '*/tensorflow/lite/c/c_api.h' -print -quit)"
+          if [[ -z "$HEADER_PATH" ]]; then
+            echo "TensorFlow Lite C API header was not found in the distribution archive."
+            find "$RUNNER_TEMP/tflite-dist" -maxdepth 5 -type f | head -80
+            exit 1
+          fi
+          INCLUDE_ROOT="${HEADER_PATH%/tensorflow/lite/c/c_api.h}"
+          cp -a "$INCLUDE_ROOT/." third_party/tflite_c/include/
+
+          C_LIB="$(find "$RUNNER_TEMP/tflite-dist" -type f -name 'libtensorflowlite_c.so' -path '*arm64-v8a*' -print -quit)"
+          if [[ -z "$C_LIB" ]]; then
+            echo "arm64-v8a libtensorflowlite_c.so was not found in the distribution archive."
+            find "$RUNNER_TEMP/tflite-dist" -type f -name '*.so' -print
+            exit 1
+          fi
+          cp "$C_LIB" app/src/main/jniLibs/arm64-v8a/libtensorflowlite_c.so
+
+          GPU_LIB="$(find "$RUNNER_TEMP/tflite-dist" -type f -name 'libtensorflowlite_gpu_delegate.so' -path '*arm64-v8a*' -print -quit)"
+          if [[ -n "$GPU_LIB" ]]; then
+            cp "$GPU_LIB" app/src/main/jniLibs/arm64-v8a/libtensorflowlite_gpu_delegate.so
+          else
+            echo "GPU delegate library is absent; the native engine will try its CPU path."
+          fi
+
+          READELF="$ANDROID_HOME/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          NEEDS_CXX_SHARED=false
+          if [[ -x "$READELF" ]]; then
+            for NATIVE_LIB in app/src/main/jniLibs/arm64-v8a/*.so; do
+              if "$READELF" -d "$NATIVE_LIB" 2>/dev/null | grep -q 'libc++_shared.so'; then
+                NEEDS_CXX_SHARED=true
+              fi
+            done
+          fi
+          if [[ "$NEEDS_CXX_SHARED" == true ]]; then
+            CXX_SHARED="$ANDROID_HOME/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so"
+            test -s "$CXX_SHARED"
+            cp "$CXX_SHARED" app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+          fi
+
+          test -s third_party/tflite_c/include/tensorflow/lite/c/c_api.h
+          test -s app/src/main/jniLibs/arm64-v8a/libtensorflowlite_c.so
+          ls -lh app/src/main/jniLibs/arm64-v8a
+
+      - name: Download PP-OCRv5 recognition model and dictionary
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          curl --fail --location --retry 3 "$PPOCR_REC_URL" -o app/src/main/assets/ppocr_rec_fp16.tflite
+          curl --fail --location --retry 3 "$PPOCR_DICT_URL" -o app/src/main/assets/ppocrv5_dict.txt
+          echo "ef7bb5aba20a1717101f0f112dd8cb1ed8b043ebaf96af05a395c6905ca66456  app/src/main/assets/ppocr_rec_fp16.tflite" | sha256sum --check
+          test "$(wc -l < app/src/main/assets/ppocrv5_dict.txt)" -gt 1000
+          ls -lh app/src/main/assets
+
+      - name: Cross-compile Zig JNI library for Android arm64-v8a
+        shell: bash
+        working-directory: zig
+        run: |
+          set -euo pipefail
+          NDK_SYSROOT="$ANDROID_HOME/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          test -d "$NDK_SYSROOT"
+          zig build \
+            -Doptimize=ReleaseFast \
+            -Dabi=arm64-v8a \
+            -Dapi-level=26 \
+            -Dndk-sysroot="$NDK_SYSROOT" \
+            -Dtflite-inc="$GITHUB_WORKSPACE/third_party/tflite_c/include" \
+            -Djnilibs="$GITHUB_WORKSPACE/app/src/main/jniLibs"
+          test -s zig-out/lib/arm64-v8a/libzigidocr.so
+          install -D zig-out/lib/arm64-v8a/libzigidocr.so \
+            "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libzigidocr.so"
+
+      - name: Build debug APK
+        run: gradle --no-daemon assembleDebug -PskipZigBuild=true
+
+      - name: Verify APK contains native libraries and OCR assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libzigidocr.so'
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/libtensorflowlite_c.so'
+          unzip -l "$APK" | grep -q 'assets/ppocr_rec_fp16.tflite'
+          unzip -l "$APK" | grep -q 'assets/ppocrv5_dict.txt'
+          sha256sum "$APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZigIdCardOcr-v2-debug-arm64
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
