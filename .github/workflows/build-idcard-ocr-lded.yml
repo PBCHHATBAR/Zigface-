@@ -61,6 +61,9 @@ jobs:
           test -s IdCardOCR/app/build.gradle.kts
           test -s IdCardOCR/app/src/main/cpp/CMakeLists.txt
           test -s IdCardOCR/zig/src/main.zig
+          echo "----- Zig C bridge call sites -----"
+          nl -ba IdCardOCR/zig/src/main.zig | sed -n '345,365p;468,486p'
+          echo "----- end Zig call sites -----"
           echo "Verified and extracted LDED-optimised Zig ID OCR source."
 
       - name: Set up JDK 17
