@@ -45,8 +45,8 @@ fn intersectionOverUnion(a: Region, b: Region) f32 {
     const intersection = iw * ih;
     const area_a = @max(0.0, a.x2 - a.x1) * @max(0.0, a.y2 - a.y1);
     const area_b = @max(0.0, b.x2 - b.x1) * @max(0.0, b.y2 - b.y1);
-    const union = area_a + area_b - intersection;
-    return if (union <= 0.0) 0.0 else intersection / union;
+    const union_area = area_a + area_b - intersection;
+    return if (union_area <= 0.0) 0.0 else intersection / union_area;
 }
 
 fn insertByScore(
