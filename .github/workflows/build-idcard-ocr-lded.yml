@@ -173,11 +173,22 @@ jobs:
           set -euo pipefail
           mkdir -p third_party/litert/include app/src/main/jniLibs/arm64-v8a /tmp/litert-aar
           curl --retry 5 --retry-all-errors -fL "$LITERT_AAR_URL" -o /tmp/litert.aar
-          unzip -q /tmp/litert.aar 'headers/*' 'jni/arm64-v8a/libtensorflowlite_jni.so' -d /tmp/litert-aar
-          test -s /tmp/litert-aar/headers/tensorflow/lite/c/c_api.h
-          test -s /tmp/litert-aar/jni/arm64-v8a/libtensorflowlite_jni.so
-          cp -a /tmp/litert-aar/headers/. third_party/litert/include/
-          cp /tmp/litert-aar/jni/arm64-v8a/libtensorflowlite_jni.so app/src/main/jniLibs/arm64-v8a/
+          unzip -q /tmp/litert.aar -d /tmp/litert-aar
+          LITERT_C_API="$(find /tmp/litert-aar -type f -path '*/tensorflow/lite/c/c_api.h' -print -quit)"
+          LITERT_SO="$(find /tmp/litert-aar -type f -path '*/arm64-v8a/libtensorflowlite_jni.so' -print -quit)"
+          if [ -z "$LITERT_C_API" ] || [ -z "$LITERT_SO" ]; then
+            echo "::error::LiteRT AAR contents did not include the expected C API header and ARM64 JNI runtime."
+            echo "AAR entries:"
+            find /tmp/litert-aar -maxdepth 7 -type f | sort | head -160
+            exit 1
+          fi
+          LITERT_HEADERS_DIR="${LITERT_C_API%/tensorflow/lite/c/c_api.h}"
+          echo "LiteRT headers: $LITERT_HEADERS_DIR"
+          echo "LiteRT ARM64 runtime: $LITERT_SO"
+          cp -a "$LITERT_HEADERS_DIR/." third_party/litert/include/
+          cp "$LITERT_SO" app/src/main/jniLibs/arm64-v8a/libtensorflowlite_jni.so
+          test -s third_party/litert/include/tensorflow/lite/c/c_api.h
+          test -s app/src/main/jniLibs/arm64-v8a/libtensorflowlite_jni.so
 
       - name: Compile Zig application object for Android ARM64
         working-directory: IdCardOCR
