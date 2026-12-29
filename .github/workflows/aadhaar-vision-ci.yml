@@ -1,0 +1,111 @@
+name: Aadhaar Vision Static Checks
+
+on:
+  push:
+    branches:
+      - "**"
+    paths:
+      - "aadhaar-vision/**"
+      - ".github/workflows/aadhaar-vision-ci.yml"
+      - ".gitignore"
+  pull_request:
+    paths:
+      - "aadhaar-vision/**"
+      - ".github/workflows/aadhaar-vision-ci.yml"
+      - ".gitignore"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  static-checks:
+    name: Zig pipeline, Python and synthetic dataset
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Zig 0.13.0
+        uses: mlugg/setup-zig@v1
+        with:
+          version: "0.13.0"
+
+      - name: Test offline Aadhaar checksum validator
+        run: zig test aadhaar-vision/zig/aadhaar_validator.zig
+
+      - name: Test YOLO decoding, crop preprocessing and CTC decoding
+        run: zig test aadhaar-vision/zig/vision_pipeline.zig
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dataset smoke-test dependencies
+        run: python -m pip install --disable-pip-version-check "Pillow>=10,<13" "PyYAML>=6,<7"
+
+      - name: Check training scripts compile
+        run: python -m compileall -q aadhaar-vision/detector aadhaar-vision/ocr aadhaar-vision/dataset
+
+      - name: Set up Node.js for browser trainer checks
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check mobile trainer JavaScript syntax and class schema
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import os
+          import re
+          page = Path("aadhaar-vision/trainer/index.html").read_text(encoding="utf-8")
+          match = re.search(r"<script>([\s\S]*?)</script>", page)
+          assert match, "Trainer script tag missing"
+          Path(os.environ["RUNNER_TEMP"], "trainer.js").write_text(match.group(1), encoding="utf-8")
+          expected = ["card_front", "card_back", "name", "date_of_birth", "gender", "aadhaar_number", "address", "qr_code", "portrait"]
+          assert all('"' + name + '"' in page for name in expected)
+          assert "aadhaar-yolo-dataset.zip" in page
+          assert "YOLOE('yoloe-26n-seg.pt')" in page
+          print("Trainer HTML controls and class schema: OK")
+          PY
+          node --check "$RUNNER_TEMP/trainer.js"
+
+      - name: Generate fictional, non-valid smoke-test documents
+        run: |
+          python aadhaar-vision/dataset/generate_synthetic.py \
+            --output "$RUNNER_TEMP/aadhaar-synthetic" \
+            --train 12 --val 4 --test 4
+
+      - name: Validate generated YOLO dataset and privacy guardrails
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import os
+          import yaml
+
+          root = Path(os.environ["RUNNER_TEMP"]) / "aadhaar-synthetic"
+          config = yaml.safe_load((root / "dataset.yaml").read_text())
+          assert len(config["names"]) == 9
+          for split, count in (("train", 12), ("val", 4), ("test", 4)):
+              images = sorted((root / "images" / split).glob("*.jpg"))
+              labels = sorted((root / "labels" / split).glob("*.txt"))
+              assert len(images) == count, (split, len(images))
+              assert len(labels) == count, (split, len(labels))
+              for label in labels:
+                  for line in label.read_text().splitlines():
+                      parts = line.split()
+                      assert len(parts) == 5, (label.name, line)
+                      cls = int(parts[0])
+                      coords = [float(value) for value in parts[1:]]
+                      assert 0 <= cls < 9
+                      assert all(0.0 <= value <= 1.0 for value in coords)
+                      assert coords[2] > 0 and coords[3] > 0
+          all_text = " ".join(
+              p.read_text(errors="ignore")
+              for p in (root / "labels").rglob("*.txt")
+          )
+          assert "SYNTHETIC - NOT VALID" not in all_text
+          print("Synthetic YOLO dataset: labels and normalized boxes OK.")
+          PY
