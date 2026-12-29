@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101827">
+<title>Aadhaar Vision Trainer</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1220;--panel:#121d2e;--panel2:#172438;--line:#2b3c54;--muted:#9aabc0;--text:#edf4ff;--accent:#62a8ff;--good:#48d6a0;--warn:#ffc66d;--danger:#ff737e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+header{padding:20px 16px 14px;background:linear-gradient(135deg,#172943,#101827);border-bottom:1px solid var(--line)}
+header .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#9fc7ff;font-weight:800}
+h1{font-size:24px;margin:5px 0 4px;letter-spacing:-.03em}
+h2{font-size:17px;margin:0 0 10px}
+p{margin:6px 0;color:var(--muted)}
+main{max-width:1120px;margin:0 auto;padding:14px;display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px;min-width:0}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.spread{justify-content:space-between}
+.small{font-size:12px;color:var(--muted)}
+.tag{display:inline-flex;align-items:center;padding:4px 9px;border:1px solid var(--line);border-radius:999px;color:#cfe2ff;font-size:11px;font-weight:700}
+.tag.good{border-color:#246e59;color:#7ee8bd}
+.tag.warn{border-color:#7a5d2e;color:#ffd48b}
+button,select,input{font:inherit}
+button{border:1px solid var(--line);background:#1b2b42;color:var(--text);border-radius:11px;padding:10px 13px;font-weight:700;cursor:pointer}
+button.primary{background:#2766b5;border-color:#4088e5}
+button.good{background:#176a52;border-color:#238c6b}
+button.danger{background:#602d3b;border-color:#914252}
+button:disabled{opacity:.4;cursor:not-allowed}
+select,input[type=number]{width:100%;background:#0d1726;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:10px;min-height:42px}
+label{display:block;font-size:12px;color:var(--muted);font-weight:700;margin-bottom:5px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.field{min-width:0}
+.notice{padding:11px 12px;border-radius:12px;background:#182a40;border:1px solid #315174;color:#d7e8ff;font-size:13px}
+.notice.warning{background:#32291b;border-color:#705529;color:#ffe0a4}
+.hidden{display:none!important}
+.upload{border:1px dashed #52739a;border-radius:14px;padding:22px 14px;text-align:center;background:#101b2b}
+.upload strong{display:block;font-size:16px;margin-bottom:5px}
+#imageInput{display:none}
+.editor{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:12px;margin-top:12px}
+.canvasWrap{background:#070c14;border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;align-items:center;justify-content:center;min-height:260px}
+canvas{display:block;max-width:100%;max-height:64vh;width:auto;height:auto;object-fit:contain;touch-action:none}
+.tools{display:grid;gap:10px;align-content:start}
+.toolrow{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.list{display:grid;gap:6px;max-height:260px;overflow:auto}
+.item{display:flex;justify-content:space-between;gap:8px;align-items:center;text-align:left;padding:8px 10px;font-size:12px}
+.item.active{border-color:var(--accent);background:#1b3654}
+.item .sub{color:var(--muted);font-size:11px;font-weight:500}
+#boxList .item{width:100%}
+.progressline{height:7px;background:#223249;border-radius:999px;overflow:hidden}
+.progressline>span{display:block;height:100%;width:0;background:var(--good);transition:width .2s}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.step{padding:10px;border:1px solid var(--line);border-radius:11px;background:#101a29}
+.step b{display:block;font-size:12px}
+.step span{color:var(--muted);font-size:11px}
+footer{padding:14px;text-align:center;color:var(--muted);font-size:11px}
+@media(max-width:760px){main{padding:10px}.editor{grid-template-columns:1fr}.tools{grid-template-columns:1fr 1fr}.tools .wide{grid-column:1/-1}.canvasWrap{min-height:220px}canvas{max-height:54vh}.grid3{grid-template-columns:1fr 1fr}h1{font-size:21px}}
+@media(max-width:420px){.grid2,.grid3{grid-template-columns:1fr 1fr}.steps{grid-template-columns:1fr}.tools{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">ZigFace · Aadhaar Vision</div>
+  <h1>Mobile Dataset & Model Trainer</h1>
+  <p>Annotate on your phone, export a YOLO dataset, then train using a Colab GPU notebook.</p>
+  <div class="row" style="margin-top:10px"><span class="tag good">Browser-local annotation</span><span class="tag">YOLO Nano fine-tuning</span><span class="tag">YOLOE visual prompts</span></div>
+</header>
+<main>
+  <section class="card">
+    <h2>1 · Add training images</h2>
+    <div class="notice warning"><b>Privacy:</b> This page keeps selected files in this browser tab. Exporting a dataset creates a ZIP on your phone. The Colab notebook later uploads that ZIP to a Google-hosted runtime. Use fictional, masked or properly authorized samples only. Do not use unmasked Aadhaar numbers or personal details without an approved lawful basis.</div>
+    <div class="upload" style="margin-top:12px">
+      <strong>Select Aadhaar-like document images</strong>
+      <p>Choose multiple JPG, PNG or WEBP files. No image is sent to a server by this page.</p>
+      <button class="primary" id="pickBtn">Choose images</button>
+      <input id="imageInput" type="file" accept="image/*" multiple>
+      <div class="small" id="imageSummary" style="margin-top:9px">No images selected</div>
+    </div>
+    <div class="editor hidden" id="editor">
+      <div>
+        <div class="row spread" style="margin-bottom:9px">
+          <div><b id="imageTitle">Image 1</b><div class="small" id="imageDimensions"></div></div>
+          <div class="row"><button id="prevBtn" aria-label="Previous image">←</button><button id="nextBtn" aria-label="Next image">→</button></div>
+        </div>
+        <div class="canvasWrap"><canvas id="canvas"></canvas></div>
+        <p class="small">Choose a field class, then drag a rectangle around that region. Tap an existing box to select it.</p>
+      </div>
+      <aside class="tools">
+        <div class="field">
+          <label for="classSelect">Field class for next box</label>
+          <select id="classSelect"></select>
+        </div>
+        <div class="field">
+          <label for="splitSelect">Dataset split for this image</label>
+          <select id="splitSelect"><option value="train">Training</option><option value="val">Validation</option><option value="test">Test</option></select>
+        </div>
+        <div class="toolrow">
+          <button id="undoBtn">Undo box</button>
+          <button class="danger" id="deleteBtn">Delete selected</button>
+        </div>
+        <div class="wide">
+          <div class="row spread"><b>Annotations</b><span class="tag" id="boxCount">0 boxes</span></div>
+          <div class="list" id="boxList" style="margin-top:7px"></div>
+        </div>
+        <div class="wide notice" id="hint">Tip: include the full field region, not just the text glyphs. Keep front/back card boxes separate.</div>
+      </aside>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>2 · Prepare training</h2>
+    <p>These settings are written into a Colab notebook that runs on a remote GPU. Your Android phone is used for annotation and job setup, not heavy gradient training.</p>
+    <div class="grid2" style="margin-top:12px">
+      <div class="field"><label for="modelSelect">Pretrained nano detector</label><select id="modelSelect"><option value="yolo11n.pt">YOLO11n · existing repo baseline</option><option value="yolo26n.pt">YOLO26n · newer nano baseline</option></select></div>
+      <div class="field"><label for="imgsz">Image size</label><select id="imgsz"><option>640</option><option>800</option><option>960</option></select></div>
+      <div class="field"><label for="epochs">Maximum epochs</label><input type="number" id="epochs" min="5" max="300" value="80"></div>
+      <div class="field"><label for="batch">Batch size</label><select id="batch"><option>4</option><option selected>8</option><option>16</option></select></div>
+      <div class="field"><label for="freeze">Freeze first N layers</label><select id="freeze"><option>0</option><option selected>10</option><option>15</option><option>20</option></select></div>
+      <div class="field"><label for="patience">Early-stop patience</label><input type="number" id="patience" min="3" max="80" value="15"></div>
+    </div>
+    <div style="margin-top:12px"><label class="row" style="gap:8px;align-items:center"><input type="checkbox" id="litert" checked style="width:18px;height:18px"> Also attempt INT8 LiteRT / TFLite export</label><p class="small">ONNX export is always attempted. INT8 export requires a compatible exporter and calibration data; the notebook reports a failure rather than pretending an export succeeded.</p></div>
+    <div class="notice" style="margin-top:11px">Recommended first test: 20–50 authorized or synthetic images, with at least one training image and one validation image. Split different source cards across train/validation to avoid near-duplicate leakage.</div>
+    <div class="row" style="margin-top:13px">
+      <button class="good" id="exportBtn" disabled>Export YOLO dataset ZIP</button>
+      <button class="primary" id="notebookBtn">Download Colab training notebook</button>
+    </div>
+    <p class="small" id="exportStatus" aria-live="polite">Add images and annotate at least one box to enable dataset export.</p>
+    <div class="steps">
+      <div class="step"><b>1. Annotate locally</b><span>Draw field boxes and assign splits.</span></div>
+      <div class="step"><b>2. Upload to Colab</b><span>Upload the ZIP and run notebook cells.</span></div>
+      <div class="step"><b>3. Download model</b><span>Receive best.pt plus supported exports.</span></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>3 · YOLOE one-shot visual-prompt assistant</h2>
+    <p>Use your annotated examples as visual prompts to propose matching regions in validation/test images. This is prompt-based inference, not weight training. Review every suggested box before using it.</p>
+    <div class="row" style="margin-top:10px">
+      <button id="yoloeBtn" disabled>Download YOLOE-26n visual-prompt notebook</button>
+      <span class="tag">No fine-tuning in this step</span>
+    </div>
+    <p class="small" id="yoloeStatus">Annotate at least one example for a field class first. The notebook requires an internet-connected Colab runtime to download YOLOE weights.</p>
+  </section>
+</main>
+<footer>AadhaarVision-Zig · Local annotation UI · Do not commit identity images, labels or trained weights to a public repository.</footer>
+
+<script>
+"use strict";
+const CLASS_NAMES = ["card_front","card_back","name","date_of_birth","gender","aadhaar_number","address","qr_code","portrait"];
+const COLORS = ["#5eb4ff","#ffb45e","#6be0b5","#e5a6ff","#ffe16c","#ff7d88","#8de0eb","#c3a2ff","#b6e47a"];
+const $ = id => document.getElementById(id);
+const images = [];
+let current = -1, activeClass = 0, selectedBox = -1, drawing = null, activeImage = null, activeUrl = null;
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+canvas.style.touchAction = "none";
+CLASS_NAMES.forEach((name,i)=>{const option=document.createElement("option");option.value=String(i);option.textContent=(i+1)+". "+name;$("classSelect").appendChild(option);});
+$("classSelect").addEventListener("change",()=>{activeClass=Number($("classSelect").value);});
+$("pickBtn").addEventListener("click",()=>$("imageInput").click());
+$("imageInput").addEventListener("change",event=>{
+  const files=Array.from(event.target.files||[]).filter(file=>/^image\//.test(file.type)||/\.(jpe?g|png|webp|bmp)$/i.test(file.name));
+  const start=images.length;
+  files.forEach((file,index)=>images.push({file:file,boxes:[],split:((start+index)%5===4)?"val":"train"}));
+  event.target.value="";
+  if(files.length){if(current<0)current=0;showCurrent();updateStats();}
+});
+function currentEntry(){return images[current]||null;}
+function showCurrent(){
+  const item=currentEntry();
+  if(!item){$("editor").classList.add("hidden");return;}
+  $("editor").classList.remove("hidden");
+  if(activeUrl)URL.revokeObjectURL(activeUrl);
+  activeUrl=URL.createObjectURL(item.file);
+  const img=new Image();
+  img.onload=()=>{activeImage=img;canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;$("imageDimensions").textContent=img.naturalWidth+" × "+img.naturalHeight+" px";redraw();};
+  img.onerror=()=>{$("imageDimensions").textContent="Could not open this image";};
+  img.src=activeUrl;
+  $("imageTitle").textContent="Image "+(current+1)+" of "+images.length;
+  $("splitSelect").value=item.split;
+  selectedBox=-1;
+  renderBoxes();
+  $("prevBtn").disabled=current===0;$("nextBtn").disabled=current===images.length-1;
+}
+function redraw(){
+  if(!activeImage)return;
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.drawImage(activeImage,0,0);
+  const item=currentEntry();if(!item)return;
+  item.boxes.forEach((box,index)=>{
+    const x=Math.min(box.x1,box.x2),y=Math.min(box.y1,box.y2),w=Math.abs(box.x2-box.x1),h=Math.abs(box.y2-box.y1);
+    ctx.lineWidth=Math.max(3,canvas.width/500)*(index===selectedBox?1.8:1);
+    ctx.strokeStyle=COLORS[box.cls];ctx.strokeRect(x,y,w,h);
+    const label=CLASS_NAMES[box.cls];
+    ctx.font="bold "+Math.max(16,canvas.width/75)+"px system-ui";
+    const tw=ctx.measureText(label).width+14,th=Math.max(24,canvas.width/55);
+    ctx.fillStyle=COLORS[box.cls];ctx.fillRect(x,Math.max(0,y-th),tw,th);
+    ctx.fillStyle="#08121f";ctx.fillText(label,x+7,Math.max(17,y-7));
+  });
+  if(drawing){ctx.strokeStyle="#ffffff";ctx.lineWidth=Math.max(3,canvas.width/450);ctx.setLineDash([10,8]);ctx.strokeRect(drawing.x,drawing.y,drawing.x,drawing.y);ctx.setLineDash([]);}
+}
+function canvasPoint(event){
+  const rect=canvas.getBoundingClientRect();
+  return {x:Math.max(0,Math.min(canvas.width,(event.clientX-rect.left)*canvas.width/rect.width)),y:Math.max(0,Math.min(canvas.height,(event.clientY-rect.top)*canvas.height/rect.height))};
+}
+canvas.addEventListener("pointerdown",event=>{
+  if(current<0||!activeImage)return;
+  const point=canvasPoint(event),item=currentEntry();
+  for(let i=item.boxes.length-1;i>=0;i--){const b=item.boxes[i],left=Math.min(b.x1,b.x2),right=Math.max(b.x1,b.x2),top=Math.min(b.y1,b.y2),bottom=Math.max(b.y1,b.y2);if(point.x>=left&&point.x<=right&&point.y>=top&&point.y<=bottom){selectedBox=i;renderBoxes();redraw();return;}}
+  selectedBox=-1;drawing={x:point.x,y:point.y};canvas.setPointerCapture(event.pointerId);redraw();
+});
+canvas.addEventListener("pointermove",event=>{if(!drawing)return;const p=canvasPoint(event);redraw();ctx.strokeStyle="#fff";ctx.lineWidth=Math.max(3,canvas.width/450);ctx.setLineDash([12,8]);ctx.strokeRect(drawing.x,drawing.y,p.x-drawing.x,p.y-drawing.y);ctx.setLineDash([]);});
+canvas.addEventListener("pointerup",event=>{
+  if(!drawing)return;const p=canvasPoint(event),start=drawing;drawing=null;
+  if(Math.abs(p.x-start.x)>=5&&Math.abs(p.y-start.y)>=5){currentEntry().boxes.push({x1:Math.min(start.x,p.x),y1:Math.min(start.y,p.y),x2:Math.max(start.x,p.x),y2:Math.max(start.y,p.y),cls:activeClass});selectedBox=currentEntry().boxes.length-1;}
+  renderBoxes();redraw();updateStats();
+});
+canvas.addEventListener("pointercancel",()=>{drawing=null;redraw();});
+$("splitSelect").addEventListener("change",()=>{if(current>=0){currentEntry().split=$("splitSelect").value;updateStats();}});
+$("prevBtn").addEventListener("click",()=>{if(current>0){current--;showCurrent();}});
+$("nextBtn").addEventListener("click",()=>{if(current<images.length-1){current++;showCurrent();}});
+$("undoBtn").addEventListener("click",()=>{const item=currentEntry();if(item&&item.boxes.length){item.boxes.pop();selectedBox=-1;renderBoxes();redraw();updateStats();}});
+$("deleteBtn").addEventListener("click",()=>{const item=currentEntry();if(item&&selectedBox>=0){item.boxes.splice(selectedBox,1);selectedBox=-1;renderBoxes();redraw();updateStats();}});
+function renderBoxes(){
+  const list=$("boxList");list.innerHTML="";const item=currentEntry();if(!item)return;
+  item.boxes.forEach((box,index)=>{const button=document.createElement("button");button.className="item"+(index===selectedBox?" active":"");button.innerHTML="<span>"+(index+1)+". "+CLASS_NAMES[box.cls]+"</span><span class='sub'>"+Math.round(Math.abs(box.x2-box.x1))+"×"+Math.round(Math.abs(box.y2-box.y1))+"</span>";button.addEventListener("click",()=>{selectedBox=index;renderBoxes();redraw();});list.appendChild(button);});
+  $("boxCount").textContent=item.boxes.length+" boxes";$("deleteBtn").disabled=selectedBox<0;
+}
+function updateStats(){
+  const boxes=images.reduce((sum,item)=>sum+item.boxes.length,0),train=images.filter(item=>item.split==="train").length,val=images.filter(item=>item.split==="val").length;
+  $("imageSummary").textContent=images.length+" images · "+boxes+" boxes · "+train+" train · "+val+" validation";
+  const ok=images.length>=2&&train>0&&val>0&&boxes>0;
+  $("exportBtn").disabled=!ok;
+  $("notebookBtn").disabled=false;
+  const classes=new Set(images.flatMap(item=>item.boxes.map(box=>box.cls)));
+  $("yoloeBtn").disabled=classes.size===0;
+  $("exportStatus").textContent=ok?"Dataset ready. Check that the train/validation split separates different source cards.":"Add at least two images, assign at least one to Training and one to Validation, and draw at least one box.";
+  $("yoloeStatus").textContent=classes.size?"Visual prompts available for "+classes.size+" field class(es). Missing classes will not be prompted.":"Annotate at least one example for a field class first.";
+}
+function clamp(n,min,max){return Math.max(min,Math.min(max,n));}
+function yoloLine(box,width,height){
+  const x1=clamp(Math.min(box.x1,box.x2),0,width),x2=clamp(Math.max(box.x1,box.x2),0,width);
+  const y1=clamp(Math.min(box.y1,box.y2),0,height),y2=clamp(Math.max(box.y1,box.y2),0,height);
+  const cx=((x1+x2)/2)/width,cy=((y1+y2)/2)/height,w=(x2-x1)/width,h=(y2-y1)/height;
+  return box.cls+" "+cx.toFixed(6)+" "+cy.toFixed(6)+" "+w.toFixed(6)+" "+h.toFixed(6);
+}
+function crcTable(){
+  const table=new Uint32Array(256);
+  for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=(c&1)?(0xedb88320^(c>>>1)):(c>>>1);table[n]=c>>>0;}
+  return table;
+}
+const CRC_TABLE=crcTable();
+function crc32(bytes){let c=0xffffffff;for(let i=0;i<bytes.length;i++)c=CRC_TABLE[(c^bytes[i])&255]^(c>>>8);return (c^0xffffffff)>>>0;}
+function makeZip(entries){
+  const encoder=new TextEncoder(),locals=[],centrals=[];let offset=0,centralSize=0;
+  const now=new Date(),dosTime=((now.getHours()<<11)|(now.getMinutes()<<5)|(Math.floor(now.getSeconds()/2)))&65535;
+  const dosDate=(((now.getFullYear()-1980)<<9)|((now.getMonth()+1)<<5)|now.getDate())&65535;
+  entries.forEach(entry=>{
+    const name=encoder.encode(entry.name),data=entry.data instanceof Uint8Array?entry.data:new Uint8Array(entry.data),crc=crc32(data);
+    const local=new Uint8Array(30+name.length),lv=new DataView(local.buffer);
+    lv.setUint32(0,0x04034b50,true);lv.setUint16(4,20,true);lv.setUint16(6,0,true);lv.setUint16(8,0,true);
+    lv.setUint16(10,dosTime,true);lv.setUint16(12,dosDate,true);lv.setUint32(14,crc,true);lv.setUint32(18,data.length,true);lv.setUint32(22,data.length,true);lv.setUint16(26,name.length,true);lv.setUint16(28,0,true);local.set(name,30);
+    const central=new Uint8Array(46+name.length),cv=new DataView(central.buffer);
+    cv.setUint32(0,0x02014b50,true);cv.setUint16(4,20,true);cv.setUint16(6,20,true);cv.setUint16(8,0,true);cv.setUint16(10,0,true);
+    cv.setUint16(12,dosTime,true);cv.setUint16(14,dosDate,true);cv.setUint32(16,crc,true);cv.setUint32(20,data.length,true);cv.setUint32(24,data.length,true);
+    cv.setUint16(28,name.length,true);cv.setUint16(30,0,true);cv.setUint16(32,0,true);cv.setUint16(34,0,true);cv.setUint16(36,0,true);cv.setUint32(38,0,true);cv.setUint32(42,offset,true);central.set(name,46);
+    locals.push(local,data);centrals.push(central);offset+=local.length+data.length;centralSize+=central.length;
+  });
+  const end=new Uint8Array(22),ev=new DataView(end.buffer);ev.setUint32(0,0x06054b50,true);ev.setUint16(4,0,true);ev.setUint16(6,0,true);ev.setUint16(8,entries.length,true);ev.setUint16(10,entries.length,true);ev.setUint32(12,centralSize,true);ev.setUint32(16,offset,true);ev.setUint16(20,0,true);
+  return new Blob([...locals,...centrals,end],{type:"application/zip"});
+}
+function downloadBlob(blob,name){
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
+}
+async function exportDataset(){
+  if($("exportBtn").disabled)return;
+  $("exportBtn").disabled=true;$("exportStatus").textContent="Preparing ZIP locally…";
+  try{
+    const entries=[],splitCounts={train:0,val:0,test:0};
+    for(let i=0;i<images.length;i++){
+      const item=images[i],ext=(item.file.name.match(/\.(jpe?g|png|webp|bmp)$/i)||[])[0]||".jpg",base="image_"+String(i+1).padStart(5,"0")+ext.toLowerCase();
+      const bitmap=await createImageBitmap(item.file);
+      const imageBytes=new Uint8Array(await item.file.arrayBuffer());bitmap.close();
+      entries.push({name:"images/"+item.split+"/"+base,data:imageBytes});
+      const label=item.boxes.map(box=>yoloLine(box,bitmap.width,bitmap.height)).join("\n");
+      entries.push({name:"labels/"+item.split+"/image_"+String(i+1).padStart(5,"0")+".txt",data:new TextEncoder().encode(label+(label?"\n":""))});
+      splitCounts[item.split]++;
+    }
+    let yaml="path: .\ntrain: images/train\nval: images/val\n";
+    if(splitCounts.test)yaml+="test: images/test\n";
+    yaml+="\nnames:\n"+CLASS_NAMES.map((name,index)=>"  "+index+": "+name).join("\n")+"\n";
+    entries.push({name:"dataset.yaml",data:new TextEncoder().encode(yaml)});
+    entries.push({name:"PRIVACY-AND-REVIEW.txt",data:new TextEncoder().encode("This archive was generated locally in the browser. It contains the images selected by the user and their YOLO labels. Review all labels. Uploading this archive to Colab transfers its contents to a Google-hosted runtime. Use only fictional, masked or lawfully authorized images. Delete the Colab runtime and local exports when no longer required.\n")});
+    const blob=makeZip(entries);
+    downloadBlob(blob,"aadhaar-yolo-dataset.zip");
+    $("exportStatus").textContent="ZIP created on this device · "+images.length+" images · "+entries.length+" files. Upload it to the generated Colab notebook.";
+  }catch(error){$("exportStatus").textContent="Export failed: "+(error&&error.message?error.message:String(error));}
+  finally{updateStats();}
+}
+$("exportBtn").addEventListener("click",exportDataset);
+
+function nbCell(type,source){
+  const lines=source.split("\n").map((line,index,arr)=>line+(index<arr.length-1?"\n":""));
+  const cell={cell_type:type,metadata:{},source:lines};
+  if(type==="code"){cell.execution_count=null;cell.outputs=[];}
+  return cell;
+}
+function notebookBlob(cells,name){
+  const notebook={cells:cells,metadata:{colab:{name:name,provenance:[]},kernelspec:{display_name:"Python 3",language:"python",name:"python3"},language_info:{name:"python"}},nbformat:4,nbformat_minor:5};
+  return new Blob([JSON.stringify(notebook,null,2)],{type:"application/x-ipynb+json"});
+}
+$("notebookBtn").addEventListener("click",()=>{
+  const model=$("modelSelect").value,epochs=clamp(Number($("epochs").value)||80,5,300),imgsz=Number($("imgsz").value),batch=Number($("batch").value),freeze=Number($("freeze").value),patience=clamp(Number($("patience").value)||15,3,80),doLiteRT=$("litert").checked;
+  const cells=[
+    nbCell("markdown","# AadhaarVision · YOLO Nano fine-tuning\n\nGenerated from the ZigFace phone trainer. Upload **aadhaar-yolo-dataset.zip** in the upload cell, then run the cells in order. Training runs in this Colab runtime, not on your Android phone.\n\n**Privacy:** Uploading sends every image in the ZIP to the Google-hosted Colab runtime. Use fictional, masked or properly authorized samples only. Do not use unmasked Aadhaar numbers or identity details without an approved lawful basis. Do not save this dataset to a public Drive or repository."),
+    nbCell("code","!pip -q install -U ultralytics pyyaml"),
+    nbCell("code","from google.colab import files\nfrom pathlib import Path\nimport zipfile, shutil, yaml, json, os, torch\n\nuploaded = files.upload()\nzip_names = [name for name in uploaded if name.lower().endswith('.zip')]\nif not zip_names:\n    raise RuntimeError('Upload aadhaar-yolo-dataset.zip from your phone.')\narchive = Path('/content') / zip_names[0]\nextract_root = Path('/content/aadhaar_dataset_unpack')\nshutil.rmtree(extract_root, ignore_errors=True)\nextract_root.mkdir(parents=True, exist_ok=True)\nwith zipfile.ZipFile(archive) as zf:\n    zf.extractall(extract_root)\nyaml_files = list(extract_root.rglob('dataset.yaml'))\nif not yaml_files:\n    raise RuntimeError('dataset.yaml not found in the ZIP.')\nDATA_ROOT = yaml_files[0].parent\ncfg = yaml.safe_load(yaml_files[0].read_text())\nif not isinstance(cfg.get('names'), (dict, list)) or len(cfg['names']) != 9:\n    raise RuntimeError('Expected the 9 AadhaarVision classes. Check the exported dataset.')\nfor split in ('train','val'):\n    if not (DATA_ROOT / 'images' / split).is_dir():\n        raise RuntimeError('Missing images/' + split + '. Add training and validation images in the phone UI.')\ncfg['path'] = str(DATA_ROOT)\nresolved_yaml = DATA_ROOT / 'dataset-colab.yaml'\nresolved_yaml.write_text(yaml.safe_dump(cfg, sort_keys=False))\nprint('Dataset loaded. Image files:', sum(1 for _ in (DATA_ROOT/'images').rglob('*') if _.is_file()))\nprint('Class names:', cfg['names'])"),
+    nbCell("code","from ultralytics import YOLO\nfrom pathlib import Path\nimport shutil, json\n\nMODEL = "+JSON.stringify(model)+"\nEPOCHS = "+epochs+"\nIMAGE_SIZE = "+imgsz+"\nBATCH = "+batch+"\nFREEZE = "+freeze+"\nPATIENCE = "+patience+"\n\n# Colab GPU is used automatically when available; CPU is only a slow fallback.\nDEVICE = 0 if torch.cuda.is_available() else 'cpu'\nprint('Training device:', 'GPU' if DEVICE == 0 else 'CPU')\nmodel = YOLO(MODEL)\nmodel.train(\n    data=str(resolved_yaml), epochs=EPOCHS, imgsz=IMAGE_SIZE, batch=BATCH,\n    freeze=FREEZE, patience=PATIENCE, workers=2, device=DEVICE,\n    project='/content/aadhaar_runs', name='aadhaar_nano', exist_ok=True,\n    cache=False, plots=False, save=True, seed=42, deterministic=True\n)\nbest_path = Path(model.trainer.save_dir) / 'weights' / 'best.pt'\nif not best_path.is_file():\n    raise RuntimeError('Training did not produce weights/best.pt')\nprint('Best checkpoint ready:', best_path.name)"),
+    nbCell("code","best_model = YOLO(str(best_path))\neval_split = 'test' if (DATA_ROOT/'images'/'test').is_dir() else 'val'\nmetrics = best_model.val(data=str(resolved_yaml), split=eval_split, imgsz=IMAGE_SIZE, plots=False)\nreport = {'evaluation_split': eval_split, 'map50': float(metrics.box.map50), 'map50_95': float(metrics.box.map)}\nprint(json.dumps(report, indent=2))"),
+    nbCell("code","from pathlib import Path\nimport shutil, zipfile, json\n\nout_dir = Path('/content/aadhaar_model_export')\nshutil.rmtree(out_dir, ignore_errors=True)\nout_dir.mkdir(parents=True)\nshutil.copy2(best_path, out_dir/'best.pt')\n(out_dir/'metrics.json').write_text(json.dumps(report, indent=2))\nexported_paths = []\nonnx_path = best_model.export(format='onnx', imgsz=IMAGE_SIZE, batch=1, simplify=True)\nif Path(onnx_path).is_file():\n    shutil.copy2(onnx_path, out_dir/Path(onnx_path).name)\n    exported_paths.append(Path(onnx_path).name)\n"+(doLiteRT?"try:\n    litert_path = best_model.export(format='litert', imgsz=IMAGE_SIZE, batch=1, quantize=8, data=str(resolved_yaml))\n    if Path(litert_path).is_file() and Path(litert_path).stat().st_size > 0:\n        shutil.copy2(litert_path, out_dir/Path(litert_path).name)\n        exported_paths.append(Path(litert_path).name)\nexcept Exception as exc:\n    print('INT8 LiteRT export unavailable in this runtime:', type(exc).__name__, str(exc)[:240])\n":"")+"(out_dir/'exported_files.json').write_text(json.dumps(exported_paths, indent=2))\narchive_out = Path('/content/aadhaar_model_export.zip')\nwith zipfile.ZipFile(archive_out, 'w', compression=zipfile.ZIP_DEFLATED) as zf:\n    for path in out_dir.iterdir():\n        if path.is_file(): zf.write(path, arcname=path.name)\nprint('Model package ready. It contains weights, metrics and successful exports only; training images are not included.')\nfiles.download(str(archive_out))")
+  ];
+  downloadBlob(notebookBlob(cells,"Aadhaar YOLO Nano Training"),"aadhaar-yolo-nano-training.ipynb");
+  $("exportStatus").textContent="Colab notebook downloaded. Export the dataset ZIP first, then upload both files to Colab.";
+});
+
+$("yoloeBtn").addEventListener("click",()=>{
+  const code1="!pip -q install -U ultralytics pyyaml";
+  const code2="from google.colab import files\nfrom pathlib import Path\nimport zipfile, shutil, yaml, numpy as np\nfrom PIL import Image\n\nuploaded = files.upload()\nzip_names = [name for name in uploaded if name.lower().endswith('.zip')]\nif not zip_names: raise RuntimeError('Upload aadhaar-yolo-dataset.zip first.')\nroot_unpack = Path('/content/aadhaar_yoloe_unpack')\nshutil.rmtree(root_unpack, ignore_errors=True); root_unpack.mkdir(parents=True)\nwith zipfile.ZipFile('/content/'+zip_names[0]) as zf: zf.extractall(root_unpack)\nyaml_path = next(root_unpack.rglob('dataset.yaml'))\nDATA_ROOT = yaml_path.parent\ncfg = yaml.safe_load(yaml_path.read_text())\nCLASS_NAMES = cfg['names'] if isinstance(cfg['names'],list) else [cfg['names'][i] for i in sorted(cfg['names'],key=int)]\nprint('Classes:', CLASS_NAMES)";
+  const code3="from collections import defaultdict\nfrom ultralytics import YOLOE\nfrom pathlib import Path\nimport numpy as np, json, shutil, zipfile\n\n# Select one or more annotated training examples per class as visual references.\nrefs = defaultdict(lambda: {'boxes': [], 'classes': []})\nfor label_path in sorted((DATA_ROOT/'labels'/'train').glob('*.txt')):\n    image_stem = label_path.stem\n    candidates = [p for p in (DATA_ROOT/'images'/'train').glob(image_stem+'.*')]\n    if not candidates: continue\n    image_path = candidates[0]\n    with Image.open(image_path) as im: width, height = im.size\n    for line in label_path.read_text().splitlines():\n        parts = line.split()\n        if len(parts) != 5: continue\n        cls = int(parts[0]); cx, cy, bw, bh = map(float, parts[1:])\n        x1 = (cx-bw/2)*width; y1 = (cy-bh/2)*height\n        x2 = (cx+bw/2)*width; y2 = (cy+bh/2)*height\n        refs[str(image_path)]['boxes'].append([x1,y1,x2,y2])\n        refs[str(image_path)]['classes'].append(cls)\n\n# YOLOE visual-prompt class IDs must be sequential. This map restores AadhaarVision IDs.\nactive_ids = sorted({c for item in refs.values() for c in item['classes']})\nif not active_ids: raise RuntimeError('No training boxes found. Annotate at least one training image first.')\nremap = {old:new for new,old in enumerate(active_ids)}\nref_images = list(refs.keys())\nvisual_prompts = {\n  'bboxes': [np.asarray(item['boxes'], dtype=np.float32) for item in refs.values()],\n  'cls': [np.asarray([remap[c] for c in item['classes']], dtype=np.int64) for item in refs.values()]\n}\nprint('Prompted fields:', [CLASS_NAMES[c] for c in active_ids])\nmodel = YOLOE('yoloe-26n-seg.pt')";
+  const code4="review = Path('/content/aadhaar_yoloe_review')\nshutil.rmtree(review, ignore_errors=True)\n(review/'overlays').mkdir(parents=True)\n(review/'labels').mkdir(parents=True)\ntargets = []\nfor split in ('val','test'):\n    folder = DATA_ROOT/'images'/split\n    if folder.is_dir(): targets.extend(sorted([p for p in folder.iterdir() if p.is_file()]))\nif not targets:\n    targets = sorted([p for p in (DATA_ROOT/'images'/'train').iterdir() if p.is_file() and str(p) not in ref_images])\nsummary = []\nfor index, target in enumerate(targets, 1):\n    results = model.predict(str(target), refer_image=ref_images, visual_prompts=visual_prompts, conf=0.20, verbose=False)\n    result = results[0]\n    lines = []\n    if result.boxes is not None and len(result.boxes):\n        xywhn = result.boxes.xywhn.cpu().numpy()\n        pred_ids = result.boxes.cls.int().cpu().tolist()\n        for coords, pred_id in zip(xywhn, pred_ids):\n            if pred_id >= len(active_ids): continue\n            original_class = active_ids[pred_id]\n            lines.append(str(original_class)+' '+' '.join(f'{float(v):.6f}' for v in coords))\n    (review/'labels'/(target.stem+'.txt')).write_text('\\n'.join(lines)+('\\n' if lines else ''))\n    result.save(filename=str(review/'overlays'/(target.stem+'.jpg')))\n    summary.append({'image': target.name, 'suggested_boxes': len(lines)})\n    if index % 10 == 0: print('Processed', index, 'of', len(targets))\n(review/'suggestion-summary.json').write_text(json.dumps({'class_names': CLASS_NAMES, 'prompted_class_ids': active_ids, 'results': summary}, indent=2))\n(review/'REVIEW-FIRST.txt').write_text('YOLOE visual-prompt outputs are suggestions, not verified labels. Inspect every overlay and correct false/missing boxes before training. This step does not train or update model weights.\\n')\noutzip = Path('/content/aadhaar_yoloe_suggestions.zip')\nwith zipfile.ZipFile(outzip, 'w', compression=zipfile.ZIP_DEFLATED) as zf:\n    for p in review.rglob('*'):\n        if p.is_file(): zf.write(p, arcname=p.relative_to(review))\nprint('Suggestion archive ready. Review every overlay before using suggested labels.')\nfiles.download(str(outzip))";
+  const cells=[
+    nbCell("markdown","# AadhaarVision · YOLOE visual-prompt assistant\n\nThis notebook uses annotated Training images as reference examples. YOLOE-26n proposes matching field regions in Validation/Test images. It does **not** train or update weights. The returned classes are mapped back to the nine AadhaarVision labels.\n\n**Privacy:** The ZIP is uploaded to a Google-hosted Colab runtime. Use fictional, masked or properly authorized samples only. Do not upload unmasked Aadhaar details without an approved lawful basis. Review every suggested box; one-shot proposals are not ground truth."),
+    nbCell("code",code1),nbCell("code",code2),nbCell("code",code3),nbCell("code",code4)
+  ];
+  downloadBlob(notebookBlob(cells,"Aadhaar YOLOE Visual Prompt Assistant"),"aadhaar-yoloe-visual-prompt.ipynb");
+  $("yoloeStatus").textContent="YOLOE notebook downloaded. Upload the dataset ZIP in Colab. This produces suggested boxes and overlay images, not trained weights.";
+});
+
+updateStats();
+</script>
+</body>
+</html>
