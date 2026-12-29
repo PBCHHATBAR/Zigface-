@@ -49,6 +49,28 @@ jobs:
       - name: Check training scripts compile
         run: python -m compileall -q aadhaar-vision/detector aadhaar-vision/ocr aadhaar-vision/dataset
 
+      - name: Set up Node.js for browser trainer checks
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check mobile trainer JavaScript syntax and class schema
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          page = Path("aadhaar-vision/trainer/index.html").read_text(encoding="utf-8")
+          match = re.search(r"<script>([\\s\\S]*?)</script>", page)
+          assert match, "Trainer script tag missing"
+          Path("$RUNNER_TEMP/trainer.js").write_text(match.group(1), encoding="utf-8")
+          expected = ["card_front", "card_back", "name", "date_of_birth", "gender", "aadhaar_number", "address", "qr_code", "portrait"]
+          assert all('"' + name + '"' in page for name in expected)
+          assert "aadhaar-yolo-dataset.zip" in page
+          assert "YOLOE('yoloe-26n-seg.pt')" in page
+          print("Trainer HTML controls and class schema: OK")
+          PY
+          node --check "$RUNNER_TEMP/trainer.js"
+
       - name: Generate fictional, non-valid smoke-test documents
         run: |
           python aadhaar-vision/dataset/generate_synthetic.py \
