@@ -4,6 +4,10 @@ This is a static, browser-based annotation and training-preparation interface in
 
 ## Open the trainer
 
+The page is self-contained and has no external JavaScript dependencies. It supports JPG, JPEG, PNG, WEBP and BMP images.
+
+For a hosted link, merge the feature branch into the repository's default branch, set **Settings → Pages → Build and deployment → Source: GitHub Actions** (where Pages is available for the repository), then run **Actions → Publish Aadhaar Trainer (GitHub Pages)**. The deployment job prints the live site URL. Until then, the HTML file can be downloaded and opened locally in a browser.
+
 Open `index.html` in a modern browser. The page has no server-side upload endpoint and uses only browser APIs. It can be run from a static host or saved and opened locally. If opening a local HTML file is blocked by the browser/file manager, serve this directory from a trusted static host; the page does not need a backend.
 
 ## Workflow
