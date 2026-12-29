@@ -9,6 +9,7 @@ A privacy-first, offline-first Aadhaar document detection and OCR workstream for
 - Strict full-integer INT8 TFLite export for the OCR model.
 - Pure Zig Aadhaar format/checksum validation, YOLO output decoding, class-aware NMS, 160x32 line-crop preprocessing and greedy CTC decoding.
 - A synthetic-data generator that creates clearly fictional, watermarked mock documents for annotation/training-pipeline smoke tests.
+- A phone-friendly, browser-local dataset annotation interface with YOLO ZIP export, a generated Colab fine-tuning notebook and a separate YOLOE visual-prompt notebook.
 - GitHub Actions tests for Zig logic, Python syntax and generated YOLO labels.
 
 **This is model-development scaffolding, not a finished Aadhaar scanner.** No trained detector/OCR weights are included. Synthetic mockups must not be used to claim accuracy on real Aadhaar documents. Camera UI/JNI inference integration and measured Android performance are still pending.
@@ -25,6 +26,12 @@ Camera frame
 ```
 
 Raw document images, OCR labels and checkpoints must stay on the device or in a private, access-controlled training workspace. Do not commit them to Git or upload them to public CI artifacts.
+
+## Phone-based trainer
+
+Open [trainer/index.html](trainer/index.html) in a modern mobile browser (or publish the folder using the manual GitHub Pages workflow). The page lets you select images, draw the nine detector classes, assign train/validation/test splits, and export a YOLO dataset ZIP locally. It generates a Colab notebook for GPU fine-tuning from pretrained YOLO nano weights. A separate YOLOE-26n notebook can use the annotated regions as visual prompts to propose boxes; those predictions are suggestions and must be reviewed. See [trainer/README.md](trainer/README.md) for the workflow.
+
+The annotation page does not upload images automatically. Uploading its ZIP to Colab transfers those images to a Google-hosted runtime, so use fictional, masked or properly authorized data only.
 
 ## Detector
 
