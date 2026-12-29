@@ -85,7 +85,7 @@ footer{padding:14px;text-align:center;color:var(--muted);font-size:11px}
           <div class="row"><button id="prevBtn" aria-label="Previous image">←</button><button id="nextBtn" aria-label="Next image">→</button></div>
         </div>
         <div class="canvasWrap"><canvas id="canvas"></canvas></div>
-        <p class="small">Choose a field class, then drag a rectangle around that region. Tap an existing box to select it.</p>
+        <p class="small">Choose a field class, then drag a rectangle around that region. Tap an annotation in the list to select it; you can draw nested boxes over existing boxes.</p>
       </div>
       <aside class="tools">
         <div class="field">
@@ -197,7 +197,6 @@ function redraw(){
     ctx.fillStyle=COLORS[box.cls];ctx.fillRect(x,Math.max(0,y-th),tw,th);
     ctx.fillStyle="#08121f";ctx.fillText(label,x+7,Math.max(17,y-7));
   });
-  if(drawing){ctx.strokeStyle="#ffffff";ctx.lineWidth=Math.max(3,canvas.width/450);ctx.setLineDash([10,8]);ctx.strokeRect(drawing.x,drawing.y,drawing.x,drawing.y);ctx.setLineDash([]);}
 }
 function canvasPoint(event){
   const rect=canvas.getBoundingClientRect();
@@ -206,7 +205,6 @@ function canvasPoint(event){
 canvas.addEventListener("pointerdown",event=>{
   if(current<0||!activeImage)return;
   const point=canvasPoint(event),item=currentEntry();
-  for(let i=item.boxes.length-1;i>=0;i--){const b=item.boxes[i],left=Math.min(b.x1,b.x2),right=Math.max(b.x1,b.x2),top=Math.min(b.y1,b.y2),bottom=Math.max(b.y1,b.y2);if(point.x>=left&&point.x<=right&&point.y>=top&&point.y<=bottom){selectedBox=i;renderBoxes();redraw();return;}}
   selectedBox=-1;drawing={x:point.x,y:point.y};canvas.setPointerCapture(event.pointerId);redraw();
 });
 canvas.addEventListener("pointermove",event=>{if(!drawing)return;const p=canvasPoint(event);redraw();ctx.strokeStyle="#fff";ctx.lineWidth=Math.max(3,canvas.width/450);ctx.setLineDash([12,8]);ctx.strokeRect(drawing.x,drawing.y,p.x-drawing.x,p.y-drawing.y);ctx.setLineDash([]);});
@@ -280,9 +278,10 @@ async function exportDataset(){
     for(let i=0;i<images.length;i++){
       const item=images[i],ext=(item.file.name.match(/\.(jpe?g|png|webp|bmp)$/i)||[])[0]||".jpg",base="image_"+String(i+1).padStart(5,"0")+ext.toLowerCase();
       const bitmap=await createImageBitmap(item.file);
+      const imageWidth=bitmap.width,imageHeight=bitmap.height;
       const imageBytes=new Uint8Array(await item.file.arrayBuffer());bitmap.close();
       entries.push({name:"images/"+item.split+"/"+base,data:imageBytes});
-      const label=item.boxes.map(box=>yoloLine(box,bitmap.width,bitmap.height)).join("\n");
+      const label=item.boxes.map(box=>yoloLine(box,imageWidth,imageHeight)).join("\n");
       entries.push({name:"labels/"+item.split+"/image_"+String(i+1).padStart(5,"0")+".txt",data:new TextEncoder().encode(label+(label?"\n":""))});
       splitCounts[item.split]++;
     }
