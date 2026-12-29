@@ -75,7 +75,7 @@ footer{padding:14px;text-align:center;color:var(--muted);font-size:11px}
       <strong>Select Aadhaar-like document images</strong>
       <p>Choose multiple JPG, PNG or WEBP files. No image is sent to a server by this page.</p>
       <button class="primary" id="pickBtn">Choose images</button>
-      <input id="imageInput" type="file" accept="image/*" multiple>
+      <input id="imageInput" type="file" accept=".jpg,.jpeg,.png,.webp,.bmp" multiple>
       <div class="small" id="imageSummary" style="margin-top:9px">No images selected</div>
     </div>
     <div class="editor hidden" id="editor">
@@ -159,7 +159,7 @@ CLASS_NAMES.forEach((name,i)=>{const option=document.createElement("option");opt
 $("classSelect").addEventListener("change",()=>{activeClass=Number($("classSelect").value);});
 $("pickBtn").addEventListener("click",()=>$("imageInput").click());
 $("imageInput").addEventListener("change",event=>{
-  const files=Array.from(event.target.files||[]).filter(file=>/^image\//.test(file.type)||/\.(jpe?g|png|webp|bmp)$/i.test(file.name));
+  const files=Array.from(event.target.files||[]).filter(file=>/\.(jpe?g|png|webp|bmp)$/i.test(file.name));
   const start=images.length;
   files.forEach((file,index)=>images.push({file:file,boxes:[],split:((start+index)%5===4)?"val":"train"}));
   event.target.value="";
