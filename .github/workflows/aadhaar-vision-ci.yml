@@ -58,11 +58,12 @@ jobs:
         run: |
           python - <<'PY'
           from pathlib import Path
+          import os
           import re
           page = Path("aadhaar-vision/trainer/index.html").read_text(encoding="utf-8")
           match = re.search(r"<script>([\\s\\S]*?)</script>", page)
           assert match, "Trainer script tag missing"
-          Path("$RUNNER_TEMP/trainer.js").write_text(match.group(1), encoding="utf-8")
+          Path(os.environ["RUNNER_TEMP"], "trainer.js").write_text(match.group(1), encoding="utf-8")
           expected = ["card_front", "card_back", "name", "date_of_birth", "gender", "aadhaar_number", "address", "qr_code", "portrait"]
           assert all('"' + name + '"' in page for name in expected)
           assert "aadhaar-yolo-dataset.zip" in page
