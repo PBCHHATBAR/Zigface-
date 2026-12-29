@@ -20,6 +20,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--imgsz", type=int, default=640)
     parser.add_argument("--batch", type=int, default=16)
+    parser.add_argument("--freeze", type=int, default=10, help="Freeze the first N layers for transfer learning; use 0 to unfreeze all")
+    parser.add_argument("--patience", type=int, default=20, help="Early-stopping patience")
     parser.add_argument("--workers", type=int, default=4)
     parser.add_argument("--device", default=None, help="0, cpu, or another Ultralytics device selector")
     parser.add_argument("--project", type=Path, default=Path("aadhaar-vision/runs/detect"))
@@ -84,6 +86,7 @@ def main() -> None:
         "epochs": args.epochs,
         "imgsz": args.imgsz,
         "batch": args.batch,
+        "freeze": args.freeze,
         "workers": args.workers,
         "project": str(args.project.resolve()),
         "name": args.name,
@@ -91,7 +94,7 @@ def main() -> None:
         "deterministic": True,
         "cache": False,
         "plots": True,
-        "patience": 20,
+        "patience": args.patience,
     }
     if args.device is not None:
         train_kwargs["device"] = args.device
