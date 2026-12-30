@@ -61,6 +61,7 @@ jobs:
               assert "ndk_arch_include" in build
               assert 'const libc_file = b.option([]const u8, "libc-file"' in build
               assert "lib.setLibCFile" in build
+              subprocess.run(["zig", "fmt", str(root / "zig/build.zig")], cwd=root / "zig", check=True)
               test = root / "zig/src/sqlite_import_test.zig"
               test.write_text('const c = @cImport({ @cInclude("sqlite3_zig.h"); });' + chr(10) + 'test "SQLite C declarations import" { const d: c.sqlite3_destructor_type = c.SQLITE_TRANSIENT; _ = d; }' + chr(10))
               subprocess.run(["zig", "test", "-I", str(root / "zig/src"), str(test)], cwd=root / "zig", check=True)
