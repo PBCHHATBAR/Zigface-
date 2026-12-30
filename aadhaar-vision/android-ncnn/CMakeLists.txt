@@ -35,9 +35,17 @@ else()
 endif()
 
 set(YOLOE_ANDROID_SYSROOT "${YOLOE_ANDROID_NDK}/toolchains/llvm/prebuilt/${YOLOE_NDK_HOST}/sysroot")
+# The Android toolchain may expose CMAKE_SYSTEM_VERSION as a CMake
+# compatibility value (for example, 1), not the NDK API level. Prefer the
+# explicit android-XX value passed by Gradle/CI.
 set(YOLOE_ANDROID_API "24")
-if(DEFINED CMAKE_SYSTEM_VERSION AND NOT CMAKE_SYSTEM_VERSION STREQUAL "")
-  set(YOLOE_ANDROID_API "${CMAKE_SYSTEM_VERSION}")
+if(DEFINED ANDROID_PLATFORM AND NOT ANDROID_PLATFORM STREQUAL "")
+  string(REGEX REPLACE "^android-" "" YOLOE_ANDROID_API "${ANDROID_PLATFORM}")
+elseif(DEFINED CMAKE_ANDROID_API AND NOT CMAKE_ANDROID_API STREQUAL "")
+  set(YOLOE_ANDROID_API "${CMAKE_ANDROID_API}")
+endif()
+if(NOT YOLOE_ANDROID_API MATCHES "^[0-9]+$")
+  message(FATAL_ERROR "Unable to determine numeric Android API level: ${YOLOE_ANDROID_API}")
 endif()
 set(YOLOE_ZIG_LIBC_CONFIG "${CMAKE_CURRENT_BINARY_DIR}/zig-android-libc.conf")
 file(WRITE "${YOLOE_ZIG_LIBC_CONFIG}"
