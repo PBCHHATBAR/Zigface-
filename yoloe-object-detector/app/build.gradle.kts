@@ -17,7 +17,7 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++17", "-O3")
-                arguments += listOf("-DANDROID_STL=c++_shared")
+                arguments += listOf("-DANDROID_STL=c++_shared", "-DNCNN_DIR=${providers.gradleProperty("ncnnDir").getOrElse("")}")
             }
         }
     }
