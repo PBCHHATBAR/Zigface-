@@ -4,6 +4,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
@@ -40,6 +41,7 @@ class YoloePromptTabs private constructor(
     private lateinit var promptList: LinearLayout
     private lateinit var promptScroll: ScrollView
     private var selectedVisualPrompt: File? = null
+    private var isTesting = false
 
     companion object {
         fun install(
@@ -91,9 +93,9 @@ class YoloePromptTabs private constructor(
 
         val scroll = ScrollView(activity)
         promptScroll = scroll
-        scroll.addView(trainingPanel, ScrollView.LayoutParams(
-            ScrollView.LayoutParams.MATCH_PARENT,
-            ScrollView.LayoutParams.WRAP_CONTENT
+        scroll.addView(trainingPanel, ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
         ))
 
         trainingPanel.addView(text("OBJECT PROMPT LAB", 21f, true))
@@ -213,7 +215,8 @@ class YoloePromptTabs private constructor(
         }
         prefs.edit().putString("active_text_prompt", prompt).apply()
         statusText.text = "Testing only: $prompt"
-        onTestingSelected()
+        if (!isTesting) onTestingSelected()
+        isTesting = true
         // The camera view and its live YOLOE bounding-box overlay are now visible.
         promptScroll.visibility = View.GONE
     }
@@ -259,13 +262,15 @@ class YoloePromptTabs private constructor(
     }
 
     private fun showTraining(scroll: View) {
+        if (isTesting) onTrainingSelected()
+        isTesting = false
         scroll.visibility = View.VISIBLE
-        onTrainingSelected()
     }
 
     private fun showTesting(scroll: View) {
         updateModelLabels()
         scroll.visibility = View.GONE
-        onTestingSelected()
+        if (!isTesting) onTestingSelected()
+        isTesting = true
     }
 }
