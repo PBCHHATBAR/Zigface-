@@ -63,7 +63,7 @@ set(ZIG_RUNTIME_LIB "${CMAKE_CURRENT_BINARY_DIR}/libyoloe_zig_runtime.a")
 add_custom_command(
   OUTPUT "${ZIG_RUNTIME_LIB}"
   COMMAND "${ZIG_EXECUTABLE}" build-lib
-    -target aarch64-linux-android.${YOLOE_ANDROID_API}
+    -target aarch64-linux-android
     -O ReleaseFast
     -fPIC
     -static
