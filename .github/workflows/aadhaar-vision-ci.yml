@@ -27,6 +27,23 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Inventory legacy offline app archive
+        run: |
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          archive = Path("ZigFaceBarcodeApp-Offline.zip")
+          if not archive.is_file():
+              print("No legacy app archive found")
+          else:
+              with ZipFile(archive) as bundle:
+                  entries = bundle.namelist()
+                  for entry in entries:
+                      print(entry)
+                  likely = [name for name in entries if name.lower().endswith(("androidmanifest.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradlew", ".kt", ".java"))]
+                  print("ANDROID_PROJECT_SOURCE_ENTRIES=" + str(likely))
+          PY
+
       - name: Install Zig 0.13.0
         uses: mlugg/setup-zig@v1
         with:
