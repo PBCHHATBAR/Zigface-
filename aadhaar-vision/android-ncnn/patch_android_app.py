@@ -28,8 +28,13 @@ def patch_legacy_zig_sources() -> None:
     SQLITE_COMPAT_HEADER.write_text("#ifndef ZIGFACE_SQLITE3_ZIG_H\n#define ZIGFACE_SQLITE3_ZIG_H\n#include <stdint.h>\ntypedef struct sqlite3 sqlite3;\ntypedef struct sqlite3_stmt sqlite3_stmt;\n/* Opaque pointer avoids Zig 0.13 translate-c rejecting SQLite's -1\n   SQLITE_TRANSIENT function-pointer sentinel. Android uses the same pointer\n   argument register; SQLite checks this sentinel before calling a destructor. */\ntypedef void *sqlite3_destructor_type;\n#define SQLITE_TRANSIENT ((sqlite3_destructor_type)(intptr_t)-1)\n#define SQLITE_OK 0\n#define SQLITE_ROW 100\n#define SQLITE_DONE 101\nint sqlite3_open(const char *filename, sqlite3 **ppDb);\nint sqlite3_close(sqlite3 *db);\nint sqlite3_exec(sqlite3 *db, const char *sql, void *callback, void *arg, char **errmsg);\nint sqlite3_prepare_v2(sqlite3 *db, const char *sql, int nByte, sqlite3_stmt **ppStmt, const char **pzTail);\nint sqlite3_finalize(sqlite3_stmt *pStmt);\nint sqlite3_step(sqlite3_stmt *pStmt);\nlong long sqlite3_column_int64(sqlite3_stmt *pStmt, int iCol);\nconst unsigned char *sqlite3_column_text(sqlite3_stmt *pStmt, int iCol);\nint sqlite3_column_bytes(sqlite3_stmt *pStmt, int iCol);\nint sqlite3_bind_int(sqlite3_stmt *pStmt, int i, int value);\nconst void *sqlite3_column_blob(sqlite3_stmt *pStmt, int iCol);\nint sqlite3_bind_text(sqlite3_stmt *pStmt, int i, const char *value, int n, sqlite3_destructor_type destructor);\nint sqlite3_bind_int64(sqlite3_stmt *pStmt, int i, long long value);\nint sqlite3_column_int(sqlite3_stmt *pStmt, int iCol);\nint sqlite3_bind_blob(sqlite3_stmt *pStmt, int i, const void *value, int n, sqlite3_destructor_type destructor);\n#endif\n", encoding="utf-8")
     if LEGACY_FACE_DB.is_file():
         source = LEGACY_FACE_DB.read_text(encoding="utf-8")
-        source = replace_once(source, '@cInclude("sqlite3.h");', '@cInclude("sqlite3_zig.h");', "SQLite compatibility header")
-        LEGACY_FACE_DB.write_text(source, encoding="utf-8")
+        old_sqlite_include = '@cInclude("sqlite3.h");'
+        new_sqlite_include = '@cInclude("sqlite3_zig.h");'
+        if old_sqlite_include in source:
+            source = replace_once(source, old_sqlite_include, new_sqlite_include, "SQLite compatibility header")
+            LEGACY_FACE_DB.write_text(source, encoding="utf-8")
+        elif new_sqlite_include not in source:
+            raise RuntimeError("Cannot locate SQLite include in legacy face_db.zig")
 
     if LEGACY_TRACKER.is_file():
         source = LEGACY_TRACKER.read_text(encoding="utf-8")
