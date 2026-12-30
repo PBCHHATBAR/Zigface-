@@ -159,6 +159,9 @@ class MainActivity : ComponentActivity() {
                 val engine = PaddleOCR.create(
                     context = this@MainActivity,
                     config = PaddleOCRConfig(
+                        detLimitSideLen = 1280,
+                        detLimitType = "max",
+                        detMaxSideLimit = 1280,
                         recScoreThresh = 0.0f,
                         recBatchSize = 1
                     ),
