@@ -1,5 +1,6 @@
 const std = @import("std");
 const pipeline = @import("vision_pipeline");
+const camera_frame = @import("camera_yuv");
 pub const Region = pipeline.Region;
 
 pub const max_image_dimension: usize = 8192;
@@ -60,6 +61,16 @@ pub const Detector = struct {
             return error.InvalidModelOutput;
         const values = try allocator.realloc(out, count);
         return .{ .values = values, .dimensions = dims, .dimensions_count = @intCast(dims_count) };
+    }
+
+    /// Converts Android YUV_420_888 plane data into RGB888, then runs NCNN.
+    /// The caller remains responsible for freeing the returned inference.
+    pub fn inferYuv420(self: *Detector, allocator: std.mem.Allocator, frame: camera_frame.Yuv420Frame) !Inference {
+        const byte_count = try rgb888Length(frame.width, frame.height);
+        const rgb = try allocator.alloc(u8, byte_count);
+        defer allocator.free(rgb);
+        if (!camera_frame.convertToRgb888(frame, rgb)) return error.InvalidCameraFrame;
+        return self.infer(allocator, rgb, frame.width, frame.height);
     }
 };
 
