@@ -49,11 +49,20 @@ jobs:
               assert "detector?.detect(imageProxy)" in main
               assert adapter.is_file() and adapter.stat().st_size > 0
               tracker = (root / "zig/src/face_tracker.zig").read_text()
+              face_db = (root / "zig/src/face_db.zig").read_text()
               build = (root / "zig/build.zig").read_text()
+              sqlite_header = (root / "zig/src/sqlite3_zig.h").read_text()
               assert "const t = &self.tracks[slot];" in tracker
+              assert '@cInclude("sqlite3_zig.h");' in face_db
+              assert "SQLITE_TRANSIENT ((sqlite3_destructor_type)(intptr_t)-1)" in sqlite_header
+              assert 'typedef void *sqlite3_destructor_type;' in sqlite_header
+              assert 'lib.addIncludePath(.{ .cwd_relative = "src" });' in build
               assert "aarch64-linux-android" in build
               assert "ndk_arch_include" in build
-          print("YOLOE CameraX overlay and legacy Zig/NDK patches: OK")
+              test = root / "zig/src/sqlite_import_test.zig"
+              test.write_text('const c = @cImport({ @cInclude("sqlite3_zig.h"); });\\ntest "SQLite C declarations import" { const d: c.sqlite3_destructor_type = c.SQLITE_TRANSIENT; _ = d; }\\n')
+              subprocess.run(["zig", "test", "-I", str(root / "zig/src"), str(test)], cwd=root / "zig", check=True)
+          print("YOLOE CameraX overlay, NDK patches and SQLite C import test: OK")
           PY
 
       - name: Existing Zig pipeline tests
