@@ -196,7 +196,13 @@ jobs:
             -Dtflite-inc="${GITHUB_WORKSPACE}/third_party/tflite_c/include" \
             -Djnilibs="${GITHUB_WORKSPACE}/app/src/main/jniLibs"; then
             echo "===== Generated Zig C import around reported line 1457 ====="
-            find "${HOME}/.cache/zig/o" -name cimport.zig -type f -mmin -3 -print -exec sed -n '1448,1465p' {} \; || true
+                        sed -n '1448,1465p' "${HOME}/.cache/zig/o/9ad4e11a4d5b46f11828e2eeece8dff2/cimport.zig" || true
+            find "${HOME}/.cache/zig/o" -name cimport.zig -type f -print | while read file; do
+              if grep -Fq 'fn (?*anyopaque) callconv(.C) void' "$file"; then
+                echo "===== $file ====="
+                grep -n -B3 -A3 -F 'fn (?*anyopaque) callconv(.C) void' "$file" | head -60
+              fi
+            done
             exit 1
           fi
           test -s zig-out/lib/arm64-v8a/libzigface.so
