@@ -134,6 +134,26 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Execute exported NCNN model and validate decoder tensor layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/Tencent/ncnn.git "$RUNNER_TEMP/ncnn-host-src"
+          cmake -S "$RUNNER_TEMP/ncnn-host-src" -B "$RUNNER_TEMP/ncnn-host-build" \
+            -DCMAKE_BUILD_TYPE=Release -DNCNN_VULKAN=OFF \
+            -DNCNN_BUILD_TOOLS=OFF -DNCNN_BUILD_EXAMPLES=OFF \
+            -DNCNN_BUILD_BENCHMARK=OFF -DNCNN_BUILD_TESTS=OFF \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-host-install"
+          cmake --build "$RUNNER_TEMP/ncnn-host-build" --config Release --parallel 2
+          cmake --install "$RUNNER_TEMP/ncnn-host-build"
+          cmake -S aadhaar-vision/android-ncnn/validation -B "$RUNNER_TEMP/yoloe-probe-build" \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/ncnn-host-install"
+          cmake --build "$RUNNER_TEMP/yoloe-probe-build" --config Release --parallel 2
+          EXPECTED_CHANNELS="$(python -c 'import json; print(4 + json.load(open("build/yoloe-aadhaar-ncnn/manifest.json"))["class_count"])')"
+          "$RUNNER_TEMP/yoloe-probe-build/yoloe_model_probe" \
+            build/yoloe-aadhaar-ncnn/model.ncnn.param \
+            build/yoloe-aadhaar-ncnn/model.ncnn.bin 640 "$EXPECTED_CHANNELS"
+
       - name: Download SQLite amalgamation
         shell: bash
         run: |
