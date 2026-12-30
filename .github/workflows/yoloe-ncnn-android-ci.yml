@@ -1,0 +1,127 @@
+name: YOLOE NCNN Android bridge checks
+on:
+  push:
+    branches: ["feature/yoloe-ncnn-zig-android"]
+    paths:
+      - "aadhaar-vision/android-ncnn/**"
+      - "aadhaar-vision/zig/vision_pipeline.zig"
+      - ".github/workflows/yoloe-ncnn-android-ci.yml"
+  pull_request:
+    paths:
+      - "aadhaar-vision/android-ncnn/**"
+      - "aadhaar-vision/zig/vision_pipeline.zig"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  python-zig:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v1
+        with:
+          version: "0.13.0"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Python syntax check
+        run: python -m py_compile aadhaar-vision/android-ncnn/export_yoloe_ncnn.py
+      - name: NCNN export graph parser tests
+        run: python -m unittest discover -s aadhaar-vision/android-ncnn -p 'test_*.py'
+      - name: Test Android app overlay against archived CameraX project
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import subprocess
+          import sys
+          import tempfile
+          archive = Path("ZigFaceBarcodeApp-Offline.zip")
+          with tempfile.TemporaryDirectory() as temp:
+              root = Path(temp)
+              with ZipFile(archive) as bundle:
+                  bundle.extractall(root)
+              script = Path("aadhaar-vision/android-ncnn/patch_android_app.py").resolve()
+              subprocess.run([sys.executable, str(script)], cwd=root, check=True)
+              main = (root / "app/src/main/java/com/example/zigface/MainActivity.kt").read_text()
+              adapter = root / "app/src/main/java/com/example/zigface/YoloeNcnn.kt"
+              assert "ScanMode.CARD" in main
+              assert "detector?.detect(imageProxy)" in main
+              assert "faceOverlay.updateCardResults(boxes, w, h, rot)" in main
+              assert "PreviewView.ScaleType.FILL_CENTER" in main
+              assert adapter.is_file() and adapter.stat().st_size > 0
+              overlay = (root / "app/src/main/java/com/example/zigface/FaceOverlayView.kt").read_text()
+              assert "fun updateCardResults(" in overlay
+              assert "mapCardRect(" in overlay
+              assert "cardBoxPaint" in overlay
+              assert "cardRotationDegrees" in overlay
+              # The app overlay patch must be safe to rerun without duplicating code.
+              subprocess.run([sys.executable, str(script)], cwd=root, check=True)
+              main = (root / "app/src/main/java/com/example/zigface/MainActivity.kt").read_text()
+              assert main.count("faceOverlay.updateCardResults(boxes, w, h, rot)") == 1
+              tracker = (root / "zig/src/face_tracker.zig").read_text()
+              face_db = (root / "zig/src/face_db.zig").read_text()
+              build = (root / "zig/build.zig").read_text()
+              sqlite_header = (root / "zig/src/sqlite3_zig.h").read_text()
+              assert "const t = &self.tracks[slot];" in tracker
+              assert '@cInclude("sqlite3_zig.h");' in face_db
+              assert "SQLITE_TRANSIENT ((sqlite3_destructor_type)(intptr_t)-1)" in sqlite_header
+              assert 'typedef void *sqlite3_destructor_type;' in sqlite_header
+              assert 'lib.addIncludePath(.{ .cwd_relative = "src" });' in build
+              assert "aarch64-linux-android" in build
+              assert "ndk_arch_include" in build
+              assert 'const libc_file = b.option([]const u8, "libc-file"' in build
+              assert "lib.setLibCFile" in build
+              subprocess.run(["zig", "fmt", str(root / "zig/build.zig")], cwd=root / "zig", check=True)
+              test = root / "zig/src/sqlite_import_test.zig"
+              test.write_text('const c = @cImport({ @cInclude("sqlite3_zig.h"); });' + chr(10) + 'test "SQLite C declarations import" { const d: c.sqlite3_destructor_type = c.SQLITE_TRANSIENT; _ = d; }' + chr(10))
+              subprocess.run(["zig", "test", "-I", str(root / "zig/src"), str(test)], cwd=root / "zig", check=True)
+          print("YOLOE CameraX overlay, NDK patches and SQLite C import test: OK")
+          PY
+
+      - name: Existing Zig pipeline tests
+        run: zig test aadhaar-vision/zig/vision_pipeline.zig
+      - name: Camera YUV420 conversion tests
+        run: zig test aadhaar-vision/android-ncnn/zig/camera_yuv.zig
+      - name: Zig FFI module compile and tests
+        run: zig test --dep vision_pipeline --dep camera_yuv -Mroot=aadhaar-vision/android-ncnn/zig/yoloe_runtime.zig -Mvision_pipeline=aadhaar-vision/zig/vision_pipeline.zig -Mcamera_yuv=aadhaar-vision/android-ncnn/zig/camera_yuv.zig
+      - name: Compile exported Zig C ABI on host
+        run: |
+          zig build-lib -lc -static \
+            --dep yoloe_runtime --dep camera_yuv \
+            -Mroot=aadhaar-vision/android-ncnn/zig/yoloe_exports.zig \
+            --dep vision_pipeline --dep camera_yuv \
+            -Myoloe_runtime=aadhaar-vision/android-ncnn/zig/yoloe_runtime.zig \
+            -Mvision_pipeline=aadhaar-vision/zig/vision_pipeline.zig \
+            -Mcamera_yuv=aadhaar-vision/android-ncnn/zig/camera_yuv.zig \
+            -femit-bin="$RUNNER_TEMP/libyoloe_zig_runtime.a"
+  android-native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v1
+        with:
+          version: "0.13.0"
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
+      - name: Build NCNN for Android arm64 and Zig runtime
+        run: |
+          git clone --depth 1 https://github.com/Tencent/ncnn.git "$RUNNER_TEMP/ncnn"
+          cmake -S "$RUNNER_TEMP/ncnn" -B "$RUNNER_TEMP/ncnn-build" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+            -DNCNN_VULKAN=OFF -DNCNN_BUILD_TOOLS=OFF -DNCNN_BUILD_EXAMPLES=OFF \
+            -DNCNN_BUILD_BENCHMARK=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-install"
+          cmake --build "$RUNNER_TEMP/ncnn-build" --config Release --parallel 2
+          cmake --install "$RUNNER_TEMP/ncnn-build"
+      - name: Compile Zig + NCNN Android shared library
+        run: |
+          cmake -S aadhaar-vision/android-ncnn -B "$RUNNER_TEMP/yoloe-build" \
+            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+            -DNCNN_DIR="$RUNNER_TEMP/ncnn-install/lib/cmake/ncnn"
+          cmake --build "$RUNNER_TEMP/yoloe-build" --config Release --parallel 2
+          test -f "$RUNNER_TEMP/yoloe-build/libyoloe_ncnn.so"

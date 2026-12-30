@@ -27,6 +27,45 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Inventory legacy offline app archive
+        run: |
+          python - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path
+          archive = Path("ZigFaceBarcodeApp-Offline.zip")
+          if not archive.is_file():
+              print("No legacy app archive found")
+          else:
+              with ZipFile(archive) as bundle:
+                  entries = bundle.namelist()
+                  for entry in entries:
+                      print(entry)
+                  likely = [name for name in entries if name.lower().endswith(("androidmanifest.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradlew", ".kt", ".java"))]
+                  print("ANDROID_PROJECT_SOURCE_ENTRIES=" + str(likely))
+                  selected = [
+                      "README.md", "settings.gradle.kts", "build.gradle.kts", "gradle.properties",
+                      "app/build.gradle.kts", "app/src/main/AndroidManifest.xml",
+                      "app/src/main/java/com/example/zigface/MainActivity.kt",
+                      "app/src/main/java/com/example/zigface/FaceOverlayView.kt",
+                      "app/src/main/res/layout/activity_main.xml",
+                      "app/src/main/java/com/example/zigface/ZigFaceEngine.kt",
+                      "app/src/main/java/com/example/zigface/BarcodeEngine.kt",
+                      "zig/build.zig", "zig/src/main.zig", "zig/src/face_tracker.zig"
+                  ]
+                  for name in selected:
+                      if name in entries:
+                          print("\\n===== " + name + " =====")
+                          body = bundle.read(name).decode("utf-8", errors="replace")
+                          print(body[:16000])
+                  for name in entries:
+                      if name.lower().endswith(".zig"):
+                          body = bundle.read(name).decode("utf-8", errors="replace")
+                          relevant = [line for line in body.splitlines() if "sqlite" in line.lower() or "@cImport" in line or "@cInclude" in line]
+                          if relevant:
+                              print("\\n===== SQLITE/C IMPORT REFERENCES: " + name + " =====")
+                              print("\\n".join(relevant))
+          PY
+
       - name: Install Zig 0.13.0
         uses: mlugg/setup-zig@v1
         with:

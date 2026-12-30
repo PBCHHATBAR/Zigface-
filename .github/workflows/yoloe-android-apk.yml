@@ -1,0 +1,319 @@
+name: Build YOLOE Aadhaar ARM64 APK
+
+on:
+  push:
+    branches: ["feature/yoloe-ncnn-zig-android"]
+    paths:
+      - "aadhaar-vision/android-ncnn/**"
+      - ".github/workflows/yoloe-android-apk.yml"
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Static YOLOE prompt profile
+        type: choice
+        required: true
+        default: aadhaar
+        options:
+          - aadhaar
+          - indian-ids
+          - generic-id
+      prompts:
+        description: Optional comma-separated custom prompts (overrides profile)
+        type: string
+        required: false
+        default: ""
+      imgsz:
+        description: Exported square input size
+        type: choice
+        required: true
+        default: "640"
+        options:
+          - "320"
+          - "512"
+          - "640"
+          - "960"
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: yoloe-aadhaar-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ZIG_VERSION: "0.13.0"
+  NDK_VERSION: "27.0.12077973"
+  SQLITE_ZIP_URL: "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip"
+  TFLITE_AAR_URL: "https://repo.maven.apache.org/maven2/org/tensorflow/tensorflow-lite/2.16.1/tensorflow-lite-2.16.1.aar"
+  BLAZEFACE_URL: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite"
+  MOBILEFACENET_FALLBACK_URL: "https://raw.githubusercontent.com/MCarlomagno/FaceRecognitionAuth/master/assets/mobilefacenet.tflite"
+
+jobs:
+  build-apk:
+    name: Export YOLOE, compile Zig/NCNN and package ARM64 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract the existing offline Android app
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -o ZigFaceBarcodeApp-Offline.zip -d .
+          test -f app/build.gradle.kts
+          test -f app/src/main/AndroidManifest.xml
+          test -f zig/build.zig
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK and NDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "ndk;${NDK_VERSION}" "platforms;android-35" "build-tools;35.0.0"
+          test -d "${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
+
+      - name: Set up Zig
+        uses: mlugg/setup-zig@v1
+        with:
+          version: "${{ env.ZIG_VERSION }}"
+
+      - name: Set up Python for custom prompt export
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Apply YOLOE CameraX app adapter
+        run: python aadhaar-vision/android-ncnn/patch_android_app.py
+
+      - name: Install CPU PyTorch and YOLOE exporter
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          python -m pip install --disable-pip-version-check --index-url https://download.pytorch.org/whl/cpu torch torchvision
+          python -m pip install --disable-pip-version-check "ultralytics>=8.4.0"
+
+      - name: Export and validate NCNN model
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          EXPORT_PROFILE: ${{ inputs.profile || 'aadhaar' }}
+          EXPORT_PROMPTS: ${{ inputs.prompts }}
+          EXPORT_IMGSZ: ${{ inputs.imgsz || '640' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=(--profile "$EXPORT_PROFILE" --imgsz "$EXPORT_IMGSZ" --output build/yoloe-aadhaar-ncnn)
+          if [[ -n "$EXPORT_PROMPTS" ]]; then
+            args+=(--prompts "$EXPORT_PROMPTS")
+          fi
+          python aadhaar-vision/android-ncnn/export_yoloe_ncnn.py "${args[@]}"
+          test -s build/yoloe-aadhaar-ncnn/model.ncnn.param
+          test -s build/yoloe-aadhaar-ncnn/model.ncnn.bin
+          mkdir -p app/src/main/assets/yoloe
+          cp build/yoloe-aadhaar-ncnn/model.ncnn.param app/src/main/assets/yoloe/
+          cp build/yoloe-aadhaar-ncnn/model.ncnn.bin app/src/main/assets/yoloe/
+          cp build/yoloe-aadhaar-ncnn/manifest.json app/src/main/assets/yoloe/
+
+      - name: Upload exported YOLOE NCNN bundle
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: YOLOE-${{ inputs.profile || 'aadhaar' }}-NCNN-model
+          path: build/yoloe-aadhaar-ncnn/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Download previously validated Aadhaar NCNN model
+        if: github.event_name == 'push'
+        uses: actions/download-artifact@v4
+        with:
+          name: YOLOE-aadhaar-NCNN-model
+          path: build/yoloe-aadhaar-ncnn
+          repository: ${{ github.repository }}
+          run-id: 52750972582
+          github-token: ${{ github.token }}
+
+      - name: Stage previously validated NCNN model in APK assets
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s build/yoloe-aadhaar-ncnn/model.ncnn.param
+          test -s build/yoloe-aadhaar-ncnn/model.ncnn.bin
+          test -s build/yoloe-aadhaar-ncnn/manifest.json
+          mkdir -p app/src/main/assets/yoloe
+          cp build/yoloe-aadhaar-ncnn/model.ncnn.param app/src/main/assets/yoloe/
+          cp build/yoloe-aadhaar-ncnn/model.ncnn.bin app/src/main/assets/yoloe/
+          cp build/yoloe-aadhaar-ncnn/manifest.json app/src/main/assets/yoloe/
+
+      - name: Execute exported NCNN model and validate decoder tensor layout
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/Tencent/ncnn.git "$RUNNER_TEMP/ncnn-host-src"
+          cmake -S "$RUNNER_TEMP/ncnn-host-src" -B "$RUNNER_TEMP/ncnn-host-build" \
+            -DCMAKE_BUILD_TYPE=Release -DNCNN_VULKAN=OFF \
+            -DNCNN_BUILD_TOOLS=OFF -DNCNN_BUILD_EXAMPLES=OFF \
+            -DNCNN_BUILD_BENCHMARK=OFF -DNCNN_BUILD_TESTS=OFF \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-host-install"
+          cmake --build "$RUNNER_TEMP/ncnn-host-build" --config Release --parallel "$(nproc)"
+          cmake --install "$RUNNER_TEMP/ncnn-host-build"
+          cmake -S aadhaar-vision/android-ncnn/validation -B "$RUNNER_TEMP/yoloe-probe-build" \
+            -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/ncnn-host-install"
+          cmake --build "$RUNNER_TEMP/yoloe-probe-build" --config Release --parallel "$(nproc)"
+          EXPECTED_CHANNELS="$(python -c 'import json; print(4 + json.load(open("build/yoloe-aadhaar-ncnn/manifest.json"))["class_count"])')"
+          "$RUNNER_TEMP/yoloe-probe-build/yoloe_model_probe" \
+            build/yoloe-aadhaar-ncnn/model.ncnn.param \
+            build/yoloe-aadhaar-ncnn/model.ncnn.bin 640 "$EXPECTED_CHANNELS"
+
+      - name: Download SQLite amalgamation
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/sqlite
+          curl --retry 3 --retry-all-errors -fsSL "${SQLITE_ZIP_URL}" -o /tmp/sqlite.zip
+          unzip -q -j /tmp/sqlite.zip '*/sqlite3.c' '*/sqlite3.h' -d third_party/sqlite/
+          test -s third_party/sqlite/sqlite3.c
+          test -s third_party/sqlite/sqlite3.h
+
+      - name: Fetch TensorFlow Lite C headers and ARM64 runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p third_party/tflite_c/include app/src/main/jniLibs/arm64-v8a
+          curl --retry 3 --retry-all-errors -fsSL "${TFLITE_AAR_URL}" -o /tmp/tensorflow-lite.aar
+          mkdir -p /tmp/tflite-aar
+          unzip -q /tmp/tensorflow-lite.aar 'headers/*' 'jni/arm64-v8a/libtensorflowlite_jni.so' -d /tmp/tflite-aar
+          test -s /tmp/tflite-aar/headers/tensorflow/lite/c/c_api.h
+          test -s /tmp/tflite-aar/jni/arm64-v8a/libtensorflowlite_jni.so
+          cp -a /tmp/tflite-aar/headers/. third_party/tflite_c/include/
+          # The Maven AAR omits this transitive public C header used by c_api.h.
+          mkdir -p third_party/tflite_c/include/tensorflow/lite/core/async/c
+          curl --retry 3 --retry-all-errors -fsSL \
+            https://raw.githubusercontent.com/tensorflow/tensorflow/v2.16.1/tensorflow/lite/core/async/c/types.h \
+            -o third_party/tflite_c/include/tensorflow/lite/core/async/c/types.h
+          # The AAR includes only a partial header tree. Overlay the complete
+          # small public core/c header directory from the matching TF release.
+          mkdir -p third_party/tflite_c/include/tensorflow/lite/core/c
+          for header in builtin_op_data.h c_api.h c_api_experimental.h c_api_opaque.h c_api_types.h common.h registration_external.h; do
+            curl --retry 3 --retry-all-errors -fsSL \
+              "https://raw.githubusercontent.com/tensorflow/tensorflow/v2.16.1/tensorflow/lite/core/c/${header}" \
+              -o "third_party/tflite_c/include/tensorflow/lite/core/c/${header}"
+          done
+          test -s third_party/tflite_c/include/tensorflow/lite/core/c/registration_external.h
+          cp /tmp/tflite-aar/jni/arm64-v8a/libtensorflowlite_jni.so app/src/main/jniLibs/arm64-v8a/
+
+      - name: Prepare offline face models
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          if [ ! -s app/src/main/assets/blaze_face_short_range.tflite ]; then
+            curl --retry 3 --retry-all-errors -fsSL "${BLAZEFACE_URL}" -o app/src/main/assets/blaze_face_short_range.tflite
+          fi
+          if [ ! -s app/src/main/assets/ghostfacenet.tflite ] && [ ! -s app/src/main/assets/mobilefacenet.tflite ]; then
+            curl --retry 3 --retry-all-errors -fsSL "${MOBILEFACENET_FALLBACK_URL}" -o app/src/main/assets/mobilefacenet.tflite
+          fi
+          test -s app/src/main/assets/blaze_face_short_range.tflite
+          test -s app/src/main/assets/mobilefacenet.tflite || test -s app/src/main/assets/ghostfacenet.tflite
+
+      - name: Build the existing ZigFace face and barcode runtime
+        working-directory: zig
+        shell: bash
+        run: |
+          set -euo pipefail
+          NDK_SYSROOT_ROOT="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          NDK_SYSROOT="${NDK_SYSROOT_ROOT}/usr/include"
+          ANDROID_LIBC_CONFIG="${RUNNER_TEMP}/android-arm64-libc.txt"
+          cat > "${ANDROID_LIBC_CONFIG}" <<EOF
+          include_dir=${NDK_SYSROOT}
+          sys_include_dir=${NDK_SYSROOT}/aarch64-linux-android
+          crt_dir=${NDK_SYSROOT_ROOT}/usr/lib/aarch64-linux-android/24
+          msvc_lib_dir=
+          kernel32_lib_dir=
+          gcc_dir=
+          EOF
+          test -d "${NDK_SYSROOT_ROOT}/usr/lib/aarch64-linux-android/24"
+          if ! zig build -Doptimize=ReleaseFast -Dabi=arm64-v8a \
+            -Dndk-sysroot="${NDK_SYSROOT}" \
+            -Dlibc-file="${ANDROID_LIBC_CONFIG}" \
+            -Dtflite-inc="${GITHUB_WORKSPACE}/third_party/tflite_c/include" \
+            -Djnilibs="${GITHUB_WORKSPACE}/app/src/main/jniLibs"; then
+            echo "===== Generated Zig C import around reported line 1457 ====="
+                        sed -n '1448,1465p' "${HOME}/.cache/zig/o/9ad4e11a4d5b46f11828e2eeece8dff2/cimport.zig" || true
+            find "${HOME}/.cache/zig/o" -name cimport.zig -type f -print | while read file; do
+              if grep -Fq 'fn (?*anyopaque) callconv(.C) void' "$file"; then
+                echo "===== $file ====="
+                grep -n -B3 -A3 -F 'fn (?*anyopaque) callconv(.C) void' "$file" | head -60
+              fi
+            done
+            exit 1
+          fi
+          test -s zig-out/lib/arm64-v8a/libzigface.so
+          cp zig-out/lib/arm64-v8a/libzigface.so "${GITHUB_WORKSPACE}/app/src/main/jniLibs/arm64-v8a/"
+
+      - name: Build NCNN for Android arm64
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/Tencent/ncnn.git "$RUNNER_TEMP/ncnn"
+          cmake -S "$RUNNER_TEMP/ncnn" -B "$RUNNER_TEMP/ncnn-build" \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+            -DNCNN_VULKAN=OFF -DNCNN_BUILD_TOOLS=OFF -DNCNN_BUILD_EXAMPLES=OFF \
+            -DNCNN_BUILD_BENCHMARK=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-install"
+          cmake --build "$RUNNER_TEMP/ncnn-build" --config Release --parallel "$(nproc)"
+          cmake --install "$RUNNER_TEMP/ncnn-build"
+
+      - name: Build YOLOE NCNN plus Zig JNI library
+        shell: bash
+        run: |
+          set -euo pipefail
+          cmake -S aadhaar-vision/android-ncnn -B "$RUNNER_TEMP/yoloe-build" \
+            -DCMAKE_TOOLCHAIN_FILE="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}/build/cmake/android.toolchain.cmake" \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+            -DNCNN_DIR="$RUNNER_TEMP/ncnn-install/lib/cmake/ncnn"
+          cmake --build "$RUNNER_TEMP/yoloe-build" --config Release --parallel "$(nproc)"
+          test -s "$RUNNER_TEMP/yoloe-build/libyoloe_ncnn.so"
+          cp "$RUNNER_TEMP/yoloe-build/libyoloe_ncnn.so" app/src/main/jniLibs/arm64-v8a/
+          # Package NCNN as a shared dependency only when the selected build emits one.
+          NCNN_SHARED="$(find "$RUNNER_TEMP/ncnn-install" -type f -name 'libncnn.so' -print -quit)"
+          if [[ -n "$NCNN_SHARED" ]]; then cp "$NCNN_SHARED" app/src/main/jniLibs/arm64-v8a/; fi
+
+      - name: Build offline ARM64 debug APK
+        run: gradle --no-daemon --stacktrace assembleDebug -PskipZigBuild=true
+
+      - name: Verify APK and bundled detector assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/lib(yoloe_ncnn|zigface|tensorflowlite_jni)\.so'
+          unzip -l "$APK" | grep -E 'assets/yoloe/(model\.ncnn\.(param|bin)|manifest\.json)'
+          ls -lh "$APK"
+
+      - name: Upload ARM64 debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZigFace-YOLOE-ARM64-Debug-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

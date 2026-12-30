@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.22)
+project(yoloe_model_probe LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+find_package(ncnn CONFIG REQUIRED)
+add_executable(yoloe_model_probe probe_ncnn.cpp)
+target_link_libraries(yoloe_model_probe PRIVATE ncnn)
