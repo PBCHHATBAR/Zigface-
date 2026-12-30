@@ -48,7 +48,12 @@ jobs:
               assert "ScanMode.CARD" in main
               assert "detector?.detect(imageProxy)" in main
               assert adapter.is_file() and adapter.stat().st_size > 0
-          print("YOLOE CameraX overlay patch: OK")
+              tracker = (root / "zig/src/face_tracker.zig").read_text()
+              build = (root / "zig/build.zig").read_text()
+              assert "const t = &self.tracks[slot];" in tracker
+              assert "aarch64-linux-android" in build
+              assert "ndk_arch_include" in build
+          print("YOLOE CameraX overlay and legacy Zig/NDK patches: OK")
           PY
 
       - name: Existing Zig pipeline tests
