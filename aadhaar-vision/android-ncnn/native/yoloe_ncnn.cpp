@@ -16,8 +16,11 @@ extern "C" yoloe_handle yoloe_create(const char* dir,int vulkan,int threads) {
  auto d=std::make_unique<Detector>();
  d->net.opt.use_vulkan_compute=vulkan!=0;
  d->net.opt.num_threads=std::max(1,threads);
- d->net.opt.use_fp16_storage=true;
- d->net.opt.use_fp16_arithmetic=true;
+ // Keep raw prediction tensors scalar and FP32 for the Zig channels-first decoder.
+ // Enable packed/FP16 execution only after comparing NCNN tensors with PyTorch.
+ d->net.opt.use_packing_layout=false;
+ d->net.opt.use_fp16_storage=false;
+ d->net.opt.use_fp16_arithmetic=false;
  std::string base(dir);
  if(d->net.load_param((base+"/model.ncnn.param").c_str())!=0) return nullptr;
  if(d->net.load_model((base+"/model.ncnn.bin").c_str())!=0) return nullptr;
