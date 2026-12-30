@@ -26,6 +26,8 @@ jobs:
           python-version: "3.11"
       - name: Python syntax check
         run: python -m py_compile aadhaar-vision/android-ncnn/export_yoloe_ncnn.py
+      - name: NCNN export graph parser tests
+        run: python -m unittest discover -s aadhaar-vision/android-ncnn -p 'test_*.py'
       - name: Existing Zig pipeline tests
         run: zig test aadhaar-vision/zig/vision_pipeline.zig
       - name: Camera YUV420 conversion tests
