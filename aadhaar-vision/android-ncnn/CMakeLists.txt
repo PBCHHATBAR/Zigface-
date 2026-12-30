@@ -88,7 +88,7 @@ add_custom_command(
 )
 add_custom_target(yoloe_zig_runtime_build DEPENDS "${ZIG_RUNTIME_LIB}")
 
-add_library(yoloe_ncnn SHARED native/yoloe_ncnn.cpp)
+add_library(yoloe_ncnn SHARED native/yoloe_ncnn.cpp native/yoloe_jni.cpp)
 add_dependencies(yoloe_ncnn yoloe_zig_runtime_build)
 target_include_directories(yoloe_ncnn PUBLIC native)
 target_link_libraries(yoloe_ncnn PRIVATE
