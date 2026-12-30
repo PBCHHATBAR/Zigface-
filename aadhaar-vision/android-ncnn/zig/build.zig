@@ -22,11 +22,13 @@ pub fn build(b: *std.Build) void {
     root.addImport("vision_pipeline", pipeline);
     root.addImport("camera_yuv", camera);
 
+    const test_step = b.step("test", "Test YOLOE runtime and camera frame integration");
+
     const runtime_tests = b.addTest(.{ .root_module = root });
     const run_runtime = b.addRunArtifact(runtime_tests);
-    b.step("test", "Test YOLOE runtime and camera frame integration").dependOn(&run_runtime.step);
+    test_step.dependOn(&run_runtime.step);
 
     const camera_tests = b.addTest(.{ .root_module = camera });
     const run_camera = b.addRunArtifact(camera_tests);
-    b.getInstallStep().dependOn(&run_camera.step);
+    test_step.dependOn(&run_camera.step);
 }
