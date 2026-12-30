@@ -8,10 +8,12 @@ YOLOE prompt embeddings are baked into static exports. An exported model cannot 
 
 ## Export a detection-only nano model
 
+Use Ultralytics 8.4.0 or newer for YOLOE-26. Text-prompt setup downloads the MobileCLIP2 text encoder on first use (about 254 MB in the current YOLOE documentation); perform export while online, then the exported prompt profile no longer needs that encoder at inference time. The workflow `.github/workflows/yoloe-ncnn-export.yml` can export a built-in profile or comma-separated custom prompts and upload a 14-day model artifact.
+
 Use a YOLOE-capable Ultralytics environment:
 
 ```bash
-pip install ultralytics
+pip install "ultralytics>=8.4.0"
 python aadhaar-vision/android-ncnn/export_yoloe_ncnn.py --profile aadhaar --output build/yoloe-aadhaar-ncnn
 ```
 
