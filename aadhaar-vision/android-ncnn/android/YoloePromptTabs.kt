@@ -37,7 +37,8 @@ class YoloePromptTabs private constructor(
     private lateinit var promptInput: EditText
     private lateinit var statusText: TextView
     private lateinit var labelText: TextView
-    private lateinit var promptList: LinearLayout\n    private lateinit var promptScroll: ScrollView
+    private lateinit var promptList: LinearLayout
+    private lateinit var promptScroll: ScrollView
     private var selectedVisualPrompt: File? = null
 
     companion object {
@@ -89,6 +90,7 @@ class YoloePromptTabs private constructor(
         }
 
         val scroll = ScrollView(activity)
+        promptScroll = scroll
         scroll.addView(trainingPanel, ScrollView.LayoutParams(
             ScrollView.LayoutParams.MATCH_PARENT,
             ScrollView.LayoutParams.WRAP_CONTENT
