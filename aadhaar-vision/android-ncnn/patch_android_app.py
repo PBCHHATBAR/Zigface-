@@ -330,11 +330,14 @@ def patch_android_app() -> None:
             findViewById(android.R.id.content),
             { yoloeDetector },
             onTrainingSelected = {
-                mode = ScanMode.ALL
+                // Return from CARD to ALL through the existing scan-mode button.
+                if (modeBtn.text.toString().startsWith("ID CARD")) {
+                    modeBtn.performClick()
+                }
             },
             onTestingSelected = {
-                mode = ScanMode.CARD
-                modeBtn.text = "ID CARD"
+                // Mode order is ALL -> FACE -> BARCODE -> CARD.
+                repeat(3) { modeBtn.performClick() }
             }
         )"""
         main_source = replace_once(main_source, tabs_anchor, tabs_injection, "training/testing prompt tabs")
