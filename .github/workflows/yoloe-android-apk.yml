@@ -190,9 +190,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          NDK_SYSROOT="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
+          NDK_SYSROOT_ROOT="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
+          NDK_SYSROOT="${NDK_SYSROOT_ROOT}/usr/include"
+          ANDROID_LIBC_CONFIG="${RUNNER_TEMP}/android-arm64-libc.txt"
+          cat > "${ANDROID_LIBC_CONFIG}" <<EOF
+          include_dir=${NDK_SYSROOT}
+          sys_include_dir=${NDK_SYSROOT}/aarch64-linux-android
+          crt_dir=${NDK_SYSROOT_ROOT}/usr/lib/aarch64-linux-android/24
+          msvc_lib_dir=
+          kernel32_lib_dir=
+          gcc_dir=
+          EOF
+          test -d "${NDK_SYSROOT_ROOT}/usr/lib/aarch64-linux-android/24"
           if ! zig build -Doptimize=ReleaseFast -Dabi=arm64-v8a \
             -Dndk-sysroot="${NDK_SYSROOT}" \
+            -Dlibc-file="${ANDROID_LIBC_CONFIG}" \
             -Dtflite-inc="${GITHUB_WORKSPACE}/third_party/tflite_c/include" \
             -Djnilibs="${GITHUB_WORKSPACE}/app/src/main/jniLibs"; then
             echo "===== Generated Zig C import around reported line 1457 ====="
