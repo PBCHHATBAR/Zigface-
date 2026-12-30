@@ -36,12 +36,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: mlugg/setup-zig@v1
+        with:
+          version: "0.13.0"
       - uses: android-actions/setup-android@v4
         with:
           packages: ''
       - name: Install Android NDK
         run: sdkmanager "ndk;27.2.12479018"
-      - name: Build NCNN for Android arm64
+      - name: Build NCNN for Android arm64 and Zig runtime
         run: |
           git clone --depth 1 https://github.com/Tencent/ncnn.git "$RUNNER_TEMP/ncnn"
           cmake -S "$RUNNER_TEMP/ncnn" -B "$RUNNER_TEMP/ncnn-build" \
@@ -51,10 +54,11 @@ jobs:
             -DNCNN_BUILD_BENCHMARK=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-install"
           cmake --build "$RUNNER_TEMP/ncnn-build" --config Release --parallel 2
           cmake --install "$RUNNER_TEMP/ncnn-build"
-      - name: Compile ZigFace YOLOE native bridge
+      - name: Compile Zig + NCNN Android shared library
         run: |
           cmake -S aadhaar-vision/android-ncnn -B "$RUNNER_TEMP/yoloe-build" \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
             -DNCNN_DIR="$RUNNER_TEMP/ncnn-install/lib/cmake/ncnn"
           cmake --build "$RUNNER_TEMP/yoloe-build" --config Release --parallel 2
+          test -f "$RUNNER_TEMP/yoloe-build/libyoloe_ncnn.so"
