@@ -155,6 +155,12 @@ jobs:
           test -s /tmp/tflite-aar/headers/tensorflow/lite/c/c_api.h
           test -s /tmp/tflite-aar/jni/arm64-v8a/libtensorflowlite_jni.so
           cp -a /tmp/tflite-aar/headers/. third_party/tflite_c/include/
+          # The Maven AAR omits this transitive public C header used by c_api.h.
+          mkdir -p third_party/tflite_c/include/tensorflow/lite/core/async/c
+          curl --retry 3 --retry-all-errors -fsSL \
+            https://raw.githubusercontent.com/tensorflow/tensorflow/v2.16.1/tensorflow/lite/core/async/c/types.h \
+            -o third_party/tflite_c/include/tensorflow/lite/core/async/c/types.h
+          test -s third_party/tflite_c/include/tensorflow/lite/core/async/c/types.h
           cp /tmp/tflite-aar/jni/arm64-v8a/libtensorflowlite_jni.so app/src/main/jniLibs/arm64-v8a/
 
       - name: Prepare offline face models
