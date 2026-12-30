@@ -13,17 +13,51 @@ endif()
 find_package(ncnn CONFIG REQUIRED PATHS "${NCNN_DIR}" NO_DEFAULT_PATH)
 find_program(ZIG_EXECUTABLE NAMES zig REQUIRED)
 
+if(DEFINED CMAKE_ANDROID_NDK AND NOT CMAKE_ANDROID_NDK STREQUAL "")
+  set(YOLOE_ANDROID_NDK "${CMAKE_ANDROID_NDK}")
+elseif(DEFINED ENV{ANDROID_NDK_HOME})
+  set(YOLOE_ANDROID_NDK "$ENV{ANDROID_NDK_HOME}")
+else()
+  message(FATAL_ERROR "Android NDK root not found (CMAKE_ANDROID_NDK / ANDROID_NDK_HOME)")
+endif()
+
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+  set(YOLOE_NDK_HOST "linux-x86_64")
+elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Darwin")
+  set(YOLOE_NDK_HOST "darwin-x86_64")
+elseif(CMAKE_HOST_SYSTEM_NAME STREQUAL "Windows")
+  set(YOLOE_NDK_HOST "windows-x86_64")
+else()
+  message(FATAL_ERROR "Unsupported Zig cross-build host: ${CMAKE_HOST_SYSTEM_NAME}")
+endif()
+
+set(YOLOE_ANDROID_SYSROOT "${YOLOE_ANDROID_NDK}/toolchains/llvm/prebuilt/${YOLOE_NDK_HOST}/sysroot")
+set(YOLOE_ANDROID_API "24")
+if(DEFINED CMAKE_SYSTEM_VERSION AND NOT CMAKE_SYSTEM_VERSION STREQUAL "")
+  set(YOLOE_ANDROID_API "${CMAKE_SYSTEM_VERSION}")
+endif()
+set(YOLOE_ZIG_LIBC_CONFIG "${CMAKE_CURRENT_BINARY_DIR}/zig-android-libc.conf")
+file(WRITE "${YOLOE_ZIG_LIBC_CONFIG}"
+  "include_dir=${YOLOE_ANDROID_SYSROOT}/usr/include\n"
+  "sys_include_dir=${YOLOE_ANDROID_SYSROOT}/usr/include/aarch64-linux-android\n"
+  "crt_dir=${YOLOE_ANDROID_SYSROOT}/usr/lib/aarch64-linux-android/${YOLOE_ANDROID_API}\n"
+  "msvc_lib_dir=\n"
+  "kernel32_lib_dir=\n"
+  "gcc_dir=\n"
+)
+
 # Build the Zig detector/decoder as an Android arm64 static library. Its C ABI
-# exports are force-linked into the final shared object so NativeActivity or
-# any NDK camera host can call zig_yoloe_* without a Java JNI shim.
+# exports are force-linked into the final shared object for NDK camera hosts.
 set(ZIG_RUNTIME_LIB "${CMAKE_CURRENT_BINARY_DIR}/libyoloe_zig_runtime.a")
 add_custom_command(
   OUTPUT "${ZIG_RUNTIME_LIB}"
   COMMAND "${ZIG_EXECUTABLE}" build-lib
-    -target aarch64-linux-android
+    -target aarch64-linux-android.${YOLOE_ANDROID_API}
     -O ReleaseFast
     -fPIC
     -static
+    --libc "${YOLOE_ZIG_LIBC_CONFIG}"
+    -lc
     --dep vision_pipeline
     --dep camera_yuv
     -Mroot=${CMAKE_CURRENT_SOURCE_DIR}/zig/yoloe_runtime.zig
