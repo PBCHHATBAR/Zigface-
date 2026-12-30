@@ -7,3 +7,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "YoloeObjectDetector"
 include(":app")
+include(":paddle-ocr-sdk")
