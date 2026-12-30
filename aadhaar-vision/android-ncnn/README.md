@@ -1,14 +1,16 @@
 # YOLOE Open-Vocabulary / NCNN / Zig Android layer
 
-This is the native inference layer for the Aadhaar Vision workstream. It includes an NCNN C++ inference backend, a reusable Zig runtime, a separate Zig C ABI export module, and a stride-aware Android YUV_420_888 to RGB888 adapter. The intended build combines them into an arm64 Android shared library. The workstream still has no Android camera acquisition Activity/module or APK packaging project.
+This workstream adds the YOLOE detector to the existing ZigFace Android app. The runtime consists of an NCNN C++ backend, a reusable Zig runtime and decoder, a stride-aware YUV_420_888 converter, a C ABI, and a JNI adapter for the app's CameraX frame buffers.
+
+The Android app project is kept in the root archive `ZigFaceBarcodeApp-Offline.zip`. `patch_android_app.py` extracts/overlays the Kotlin CameraX adapter and adds an ID-card scan mode at APK build time; the archive itself is not rewritten.
 
 ## Prompt profile behavior
 
-YOLOE prompt embeddings are baked into static exports. An exported model cannot accept arbitrary new text prompts at runtime. Use named profiles (Aadhaar-only, Indian IDs, generic ID); changing labels requires a new model export. See https://docs.ultralytics.com/models/yoloe
+YOLOE prompt embeddings are baked into static exports. An exported model cannot accept arbitrary new text prompts at runtime. Use named profiles (Aadhaar-only, Indian IDs, generic ID); changing labels requires a new model export. See https://docs.ultralytics.com/models/yoloe.
 
 ## Export a detection-only nano model
 
-Use Ultralytics 8.4.0 or newer for YOLOE-26. Text-prompt setup downloads the MobileCLIP2 text encoder on first use (about 254 MB in the current YOLOE documentation); perform export while online, then the exported prompt profile no longer needs that encoder at inference time. The workflow `.github/workflows/yoloe-ncnn-export.yml` can export a built-in profile or comma-separated custom prompts and upload a 14-day model artifact.
+Use Ultralytics 8.4.0 or newer for YOLOE-26. Text-prompt setup downloads the MobileCLIP2 text encoder on first use (about 254 MB in the current YOLOE documentation); perform export while online, then the exported prompt profile no longer needs that encoder at inference time. The manual workflow `.github/workflows/yoloe-ncnn-export.yml` creates a validated NCNN bundle artifact. The end-to-end APK workflow below runs the same export as part of packaging.
 
 Use a YOLOE-capable Ultralytics environment:
 
@@ -17,19 +19,21 @@ pip install "ultralytics>=8.4.0"
 python aadhaar-vision/android-ncnn/export_yoloe_ncnn.py --profile aadhaar --output build/yoloe-aadhaar-ncnn
 ```
 
-The script loads the documented detection-only YOLOE nano architecture from the matching nano segmentation checkpoint, sets the prompt classes, and requests Ultralytics' NCNN/PNNX exporter. YOLOE-to-NCNN compatibility depends on the selected Ultralytics version and graph operators; if export fails, do not ship a partial bundle.
+The script loads the documented detection-only YOLOE nano architecture from the matching nano segmentation checkpoint, sets the prompt classes, and requests Ultralytics' NCNN/PNNX exporter. It inspects the NCNN param graph and refuses packaging unless the bridge's expected `in0` and `out0` blobs exist. YOLOE-to-NCNN compatibility still depends on the Ultralytics version and graph operators; if export fails, do not ship a partial bundle.
 
-The output directory contains `model.ncnn.param`, `model.ncnn.bin`, and `manifest.json`. Inspect the param file: the bridge currently expects input/output blob names `in0` and `out0`. Verify actual output rank, width, height, channel count, class order and score semantics before enabling the decoder. The Zig decoder currently accepts raw `[cx, cy, w, h, class scores...]` output only.
+The bundle contains `model.ncnn.param`, `model.ncnn.bin`, and `manifest.json`. The manifest stores the baked labels and input size. It does not yet prove the tensor's class/box layout or confidence semantics; those must be validated against the source model before enabling production card cropping.
 
-## Camera frame path
+## Camera frame and JNI path
 
-`zig/camera_yuv.zig` converts Android Camera2/Camera NDK-style YUV_420_888 planes to tightly packed RGB888. It respects independent Y/U/V row strides and pixel strides, including interleaved chroma planes, and applies BT.601 limited-range conversion. It validates plane lengths before reading. Use the Zig C ABI function `zig_yoloe_infer_yuv420` to pass native camera planes directly to the detector without a Java JNI bridge.
+The archived app already uses CameraX `ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888`. `android/YoloeNcnn.kt` accepts an `ImageProxy`, slices the plane buffers without copying them into Kotlin byte arrays, and calls JNI in `native/yoloe_jni.cpp`. JNI forwards the Y/U/V pointers, lengths, row strides and pixel strides to the Zig C ABI. Zig converts the planes into packed RGB888, then NCNN runs the detector.
 
-The packed RGB entry point is `zig_yoloe_infer_rgb`. Both paths validate dimensions and byte counts. The NCNN backend applies 640x640 letterboxing and scales RGB channels to [0,1].
+The app overlay script adds a fourth scan mode, **ID CARD**, and routes camera frames through the YOLOE detector. The current UI shows the top detected class labels and confidence in the mode control; box coordinates are returned normalized for the next overlay/cropping milestone. Camera lifecycle and preview remain managed by the existing CameraX/Kotlin app at present; this is not yet a pure-NDK camera lifecycle.
 
-## Build arm64 Android shared library
+The YUV adapter handles independent Y/U/V row and pixel strides, including interleaved chroma planes, and currently applies BT.601 limited-range conversion. Validate color handling on target camera devices. NCNN applies 640x640 letterboxing and normalizes RGB to [0,1].
 
-Requirements: Zig 0.13.0, Android NDK 27.2+, CMake 3.22+, and a network connection to clone NCNN.
+## Build the native arm64 library
+
+Requirements: Zig 0.13.0, Android NDK 27.0+, CMake 3.22+, and a network connection to clone NCNN.
 
 ```bash
 git clone --depth 1 https://github.com/Tencent/ncnn.git
@@ -48,16 +52,29 @@ cmake -S aadhaar-vision/android-ncnn -B build/yoloe-android \
 cmake --build build/yoloe-android --config Release
 ```
 
-CMake invokes Zig to compile `zig/yoloe_exports.zig` (which imports the reusable `yoloe_runtime` module) for `aarch64-linux-android`, then force-links its C ABI exports together with the NCNN backend into `libyoloe_ncnn.so`. Consumers can include `native/yoloe_zig.h` to call the `zig_yoloe_*` functions. CI uses CPU NCNN for compile validation. Vulkan must be built and benchmarked separately on target devices; keep a CPU fallback.
+CMake invokes Zig to compile `zig/yoloe_exports.zig` for `aarch64-linux-android`, then force-links the Zig C ABI together with the NCNN backend and JNI wrapper into `libyoloe_ncnn.so`. The current CPU build keeps output tensors scalar FP32/unpacked for the Zig channels-first decoder. Vulkan is disabled in CI and must be built and benchmarked separately on target devices.
+
+## Build the complete ARM64 APK
+
+The workflow `.github/workflows/yoloe-android-apk.yml` is the end-to-end build entry point. Run it from GitHub Actions with a prompt profile (or custom comma-separated prompts) and input size. It:
+1. Extracts the existing offline app project and patches in the YOLOE CameraX adapter.
+2. Exports and graph-validates the prompt-specific YOLOE NCNN model.
+3. Downloads the existing app's SQLite and TensorFlow Lite build dependencies and face models.
+4. Builds the existing ZigFace runtime, NCNN and the YOLOE Zig/JNI shared library for arm64.
+5. Packages the model files and native libraries in an ARM64 debug APK.
+6. Uploads `ZigFace-YOLOE-ARM64-Debug-APK` as a 14-day workflow artifact.
+
+The APK workflow has been added but has not yet been run to completion. The native bridge CI and Python/Zig checks are separate from the full model-export/APK workflow; a successful native bridge build is not proof that the APK or model export succeeds.
 
 ## Zig C ABI
 
 The C-facing functions are declared in `native/yoloe_zig.h` and implemented in `zig/yoloe_exports.zig`:
-- `zig_yoloe_create` / `zig_yoloe_destroy` manage a detector instance.
+- `zig_yoloe_create` / `zig_yoloe_destroy` manage the detector instance.
 - `zig_yoloe_infer_rgb` accepts packed RGB888.
 - `zig_yoloe_infer_yuv420` accepts Y, U and V plane pointers, lengths, row strides and pixel strides.
+- `zig_yoloe_decode` decodes channels-first `[cx, cy, w, h, class scores...]` tensors into normalized `[x1, y1, x2, y2, confidence, class_id]` rows.
 
-The runtime keeps C ABI exports separate from unit-testable Zig algorithms so the shared vision and camera modules can be tested on the host without linking the Android inference backend.
+The JNI adapter currently expects `class_count + 4` tensor channels and derives the anchor count from the raw tensor size. This assumption is explicitly provisional until a real exported YOLOE model is executed and its output is compared with PyTorch.
 
 ## Zig tests
 
@@ -72,11 +89,13 @@ zig test --dep vision_pipeline --dep camera_yuv \
 
 ## Remaining release gates
 
-- Connect NDK camera acquisition and camera lifecycle (open, stream, stop, close) to `zig_yoloe_infer_yuv420`.
-- Confirm model blob names and tensor layout from a real exported YOLOE NCNN bundle.
-- Compare source PyTorch and NCNN outputs on at least 100 synthetic, masked or otherwise authorized test images.
-- Verify box coordinates, class order, confidence values and false-positive rates before enabling card cropping.
+- Run the end-to-end APK workflow and confirm the APK packages all three native libraries and the NCNN model assets.
+- Validate the actual NCNN output tensor shape, class order, coordinate semantics and confidence scores with the exported checkpoint.
+- Compare source PyTorch and NCNN outputs on at least 100 synthetic or otherwise authorized test images.
+- Confirm camera orientation/crop mapping and draw the returned normalized boxes on the preview before using them for card cropping.
+- Measure accuracy, false positives, memory use and latency on a real arm64 phone. No such benchmark has been recorded yet.
 - Do not place real Aadhaar images in public Colab notebooks, CI logs or public model artifacts.
 - Keep inference offline; do not transmit images or extracted identity fields.
-- Review Ultralytics licensing before distribution: https://www.ultralytics.com/license
-- No APK, measured accuracy, phone latency, or Vulkan-performance claim is made until built and tested on target hardware.
+- Review Ultralytics licensing before distribution: https://www.ultralytics.com/license.
+
+No verified release APK, measured accuracy or on-device performance claim is made until those gates pass.
