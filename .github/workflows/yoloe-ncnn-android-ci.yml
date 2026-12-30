@@ -46,7 +46,7 @@ jobs:
               main = (root / "app/src/main/java/com/example/zigface/MainActivity.kt").read_text()
               adapter = root / "app/src/main/java/com/example/zigface/YoloeNcnn.kt"
               assert "ScanMode.CARD" in main
-              assert "yoloeDetector?.detect(imageProxy)" in main
+              assert "detector?.detect(imageProxy)" in main
               assert adapter.is_file() and adapter.stat().st_size > 0
           print("YOLOE CameraX overlay patch: OK")
           PY
