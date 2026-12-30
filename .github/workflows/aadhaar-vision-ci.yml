@@ -43,7 +43,7 @@ jobs:
                   likely = [name for name in entries if name.lower().endswith(("androidmanifest.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradlew", ".kt", ".java"))]
                   print("ANDROID_PROJECT_SOURCE_ENTRIES=" + str(likely))
                   selected = [
-                      "settings.gradle.kts", "build.gradle.kts", "gradle.properties",
+                      "README.md", "settings.gradle.kts", "build.gradle.kts", "gradle.properties",
                       "app/build.gradle.kts", "app/src/main/AndroidManifest.xml",
                       "app/src/main/java/com/example/zigface/MainActivity.kt",
                       "app/src/main/java/com/example/zigface/ZigFaceEngine.kt",
