@@ -28,6 +28,29 @@ jobs:
         run: python -m py_compile aadhaar-vision/android-ncnn/export_yoloe_ncnn.py
       - name: NCNN export graph parser tests
         run: python -m unittest discover -s aadhaar-vision/android-ncnn -p 'test_*.py'
+      - name: Test Android app overlay against archived CameraX project
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import subprocess
+          import sys
+          import tempfile
+          archive = Path("ZigFaceBarcodeApp-Offline.zip")
+          with tempfile.TemporaryDirectory() as temp:
+              root = Path(temp)
+              with ZipFile(archive) as bundle:
+                  bundle.extractall(root)
+              script = Path("aadhaar-vision/android-ncnn/patch_android_app.py").resolve()
+              subprocess.run([sys.executable, str(script)], cwd=root, check=True)
+              main = (root / "app/src/main/java/com/example/zigface/MainActivity.kt").read_text()
+              adapter = root / "app/src/main/java/com/example/zigface/YoloeNcnn.kt"
+              assert "ScanMode.CARD" in main
+              assert "yoloeDetector?.detect(imageProxy)" in main
+              assert adapter.is_file() and adapter.stat().st_size > 0
+          print("YOLOE CameraX overlay patch: OK")
+          PY
+
       - name: Existing Zig pipeline tests
         run: zig test aadhaar-vision/zig/vision_pipeline.zig
       - name: Camera YUV420 conversion tests
