@@ -42,6 +42,19 @@ jobs:
                       print(entry)
                   likely = [name for name in entries if name.lower().endswith(("androidmanifest.xml", "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts", "gradlew", ".kt", ".java"))]
                   print("ANDROID_PROJECT_SOURCE_ENTRIES=" + str(likely))
+                  selected = [
+                      "settings.gradle.kts", "build.gradle.kts", "gradle.properties",
+                      "app/build.gradle.kts", "app/src/main/AndroidManifest.xml",
+                      "app/src/main/java/com/example/zigface/MainActivity.kt",
+                      "app/src/main/java/com/example/zigface/ZigFaceEngine.kt",
+                      "app/src/main/java/com/example/zigface/BarcodeEngine.kt",
+                      "zig/build.zig", "zig/src/main.zig"
+                  ]
+                  for name in selected:
+                      if name in entries:
+                          print("\\n===== " + name + " =====")
+                          body = bundle.read(name).decode("utf-8", errors="replace")
+                          print(body[:16000])
           PY
 
       - name: Install Zig 0.13.0
