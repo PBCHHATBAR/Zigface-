@@ -40,6 +40,49 @@ export fn zig_yoloe_destroy(handle: ?*anyopaque) void {
 }
 
 /// C ABI inference entry point for tightly packed RGB888 frames.
+
+/// Decode a raw channels-first YOLO tensor into flattened normalized boxes.
+/// Each output row is [x1, y1, x2, y2, confidence, class_id].
+export fn zig_yoloe_decode(raw_data: ?[*]const f32, raw_count: usize,
+    class_count: usize, anchor_count: usize,
+    input_width: usize, input_height: usize, image_width: usize, image_height: usize,
+    confidence_threshold: f32, iou_threshold: f32,
+    output: ?[*]f32, output_capacity: usize, output_count: ?*usize) c_int {
+    const raw = raw_data orelse return -1;
+    const destination = output orelse return -1;
+    const count_ptr = output_count orelse return -1;
+    if (class_count == 0 or class_count > 512 or anchor_count == 0 or anchor_count > 100_000)
+        return -2;
+    if (input_width == 0 or input_height == 0 or image_width == 0 or image_height == 0 or
+        input_width > runtime.max_image_dimension or input_height > runtime.max_image_dimension or
+        image_width > runtime.max_image_dimension or image_height > runtime.max_image_dimension)
+        return -2;
+    if (!std.math.isFinite(confidence_threshold) or !std.math.isFinite(iou_threshold) or
+        confidence_threshold < 0 or confidence_threshold > 1 or iou_threshold < 0 or iou_threshold > 1)
+        return -2;
+    const channels = std.math.add(usize, class_count, 4) catch return -2;
+    const needed = std.math.mul(usize, anchor_count, channels) catch return -2;
+    if (raw_count < needed) return -2;
+
+    var regions: [512]runtime.Region = undefined;
+    const found = runtime.decode(raw[0..raw_count], class_count, anchor_count,
+        input_width, input_height, image_width, image_height,
+        confidence_threshold, iou_threshold, &regions);
+    const required = std.math.mul(usize, found, 6) catch return -2;
+    if (output_capacity < required) return -3;
+    for (regions[0..found], 0..) |region, index| {
+        const base = index * 6;
+        destination[base + 0] = region.x1;
+        destination[base + 1] = region.y1;
+        destination[base + 2] = region.x2;
+        destination[base + 3] = region.y2;
+        destination[base + 4] = region.score;
+        destination[base + 5] = @floatFromInt(region.class_id);
+    }
+    count_ptr.* = found;
+    return 0;
+}
+
 export fn zig_yoloe_infer_rgb(handle: ?*anyopaque, rgb_data: ?[*]const u8, rgb_bytes: usize,
     width: c_int, height: c_int, output: [*]f32, output_capacity: usize, output_count: *usize,
     output_dims: [*]c_int, dims_capacity: c_int, dims_count: *c_int) c_int {
