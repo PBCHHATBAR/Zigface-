@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 APP_ROOT = Path(".")
 
 MAIN = APP_ROOT / "app/src/main/java/com/example/zigface/MainActivity.kt"
-KOTLIN_SOURCE = ROOT / "android/YoloeNcnn.kt"
+KOTLIN_SOURCE = Path(__file__).resolve().parent / "android/YoloeNcnn.kt"
 KOTLIN_TARGET = APP_ROOT / "app/src/main/java/com/example/zigface/YoloeNcnn.kt"
 
 
