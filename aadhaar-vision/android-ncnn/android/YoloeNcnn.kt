@@ -38,7 +38,8 @@ class YoloeNcnn(private val context: Context) : AutoCloseable {
     }
 
     private var handle: Long = 0L
-    private var labels: List<String> = emptyList()\n    @Volatile private var activeClassIds: Set<Int>? = null
+    private var labels: List<String> = emptyList()
+    @Volatile private var activeClassIds: Set<Int>? = null
 
     private external fun nativeCreate(modelDirectory: String, useVulkan: Boolean, threads: Int): Long
     private external fun nativeDestroy(handle: Long)
