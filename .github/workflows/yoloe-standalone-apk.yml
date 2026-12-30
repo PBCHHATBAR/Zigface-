@@ -22,7 +22,7 @@ env:
 
 jobs:
   build:
-    name: Build standalone YOLOE ARM64 APK
+    name: Build standalone YOLOE + PaddleOCR ARM64 APK
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -65,7 +65,31 @@ jobs:
           run-id: ${{ env.MODEL_RUN_ID }}
           github-token: ${{ github.token }}
 
-      - name: Verify model bundle
+      - name: Download PaddleOCR Android SDK and PP-OCRv6 tiny models
+        shell: bash
+        run: |
+          set -euo pipefail
+          PADDLE_SRC="${RUNNER_TEMP}/PaddleOCR"
+          git clone --depth 1 https://github.com/PaddlePaddle/PaddleOCR.git "${PADDLE_SRC}"
+          mkdir -p yoloe-object-detector/paddle-ocr-sdk/src/main
+          cp -a "${PADDLE_SRC}/deploy/ppocr-android/ppocr-sdk/src/main/." yoloe-object-detector/paddle-ocr-sdk/src/main/
+          OCR_ASSETS="yoloe-object-detector/app/src/main/assets/models"
+          mkdir -p "${OCR_ASSETS}/det" "${OCR_ASSETS}/rec"
+          curl -fL --retry 4 --retry-delay 2 \
+            "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/main/inference.onnx" \
+            -o "${OCR_ASSETS}/det/inference.onnx"
+          curl -fL --retry 4 --retry-delay 2 \
+            "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx/resolve/main/inference.onnx" \
+            -o "${OCR_ASSETS}/rec/inference.onnx"
+          curl -fL --retry 4 --retry-delay 2 \
+            "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_rec_onnx/resolve/main/inference.yml" \
+            -o "${OCR_ASSETS}/rec/inference.yml"
+          test -s "${OCR_ASSETS}/det/inference.onnx"
+          test -s "${OCR_ASSETS}/rec/inference.onnx"
+          test -s "${OCR_ASSETS}/rec/inference.yml"
+          echo "PaddleOCR SDK and PP-OCRv6 tiny models are ready."
+
+      - name: Verify YOLOE model bundle
         working-directory: yoloe-object-detector
         run: |
           set -euo pipefail
@@ -88,7 +112,7 @@ jobs:
           git clone --depth 1 https://github.com/Tencent/ncnn.git "$RUNNER_TEMP/ncnn-src"
           cmake -S "$RUNNER_TEMP/ncnn-src" -B "$RUNNER_TEMP/ncnn-build" \
             -DCMAKE_TOOLCHAIN_FILE="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
+            -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 \
             -DNCNN_VULKAN=OFF -DNCNN_BUILD_TOOLS=OFF -DNCNN_BUILD_EXAMPLES=OFF \
             -DNCNN_BUILD_BENCHMARK=OFF -DNCNN_BUILD_TESTS=OFF \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-install"
@@ -96,7 +120,7 @@ jobs:
           cmake --install "$RUNNER_TEMP/ncnn-build"
           test -f "$RUNNER_TEMP/ncnn-install/lib/cmake/ncnn/ncnnConfig.cmake"
 
-      - name: Compile standalone YOLOE Zig and NCNN library and APK
+      - name: Compile standalone YOLOE, Zig and PaddleOCR app
         working-directory: yoloe-object-detector
         run: |
           set -euo pipefail
@@ -110,6 +134,9 @@ jobs:
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/libyoloe_ncnn\.so'
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/libonnxruntime\.so'
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/libopencv_java4\.so'
+          unzip -l "$APK" | grep -E 'assets/models/(det/inference\.onnx|rec/inference\.onnx|rec/inference\.yml)'
           unzip -l "$APK" | grep -E 'assets/yoloe/(model\.ncnn\.(param|bin)|manifest\.json)'
           if unzip -l "$APK" | grep -Ei 'libzigface|tensorflowlite|barcode|face'; then
             echo "Unexpected legacy face/barcode component found in standalone APK"
@@ -117,10 +144,10 @@ jobs:
           fi
           ls -lh "$APK"
 
-      - name: Upload standalone YOLOE APK
+      - name: Upload standalone YOLOE + PaddleOCR APK
         uses: actions/upload-artifact@v4
         with:
-          name: YOLOE-Standalone-Object-Detector-ARM64-APK
+          name: YOLOE-Standalone-Object-Detector-PaddleOCR-ARM64-APK
           path: yoloe-object-detector/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
