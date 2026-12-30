@@ -1,11 +1,32 @@
 const std = @import("std");
+
 pub fn build(b: *std.Build) void {
- const target=b.standardTargetOptions(.{});
- const optimize=b.standardOptimizeOption(.{});
- const pipeline=b.createModule(.{.root_source_file=b.path("../../zig/vision_pipeline.zig"),.target=target,.optimize=optimize});
- const root=b.createModule(.{.root_source_file=b.path("yoloe_runtime.zig"),.target=target,.optimize=optimize});
- root.addImport("vision_pipeline",pipeline);
- const tests=b.addTest(.{.root_module=root});
- const run=b.addRunArtifact(tests);
- b.step("test","Test YOLOE Zig runtime module").dependOn(&run.step);
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+
+    const pipeline = b.createModule(.{
+        .root_source_file = b.path("../../zig/vision_pipeline.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const camera = b.createModule(.{
+        .root_source_file = b.path("camera_yuv.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const root = b.createModule(.{
+        .root_source_file = b.path("yoloe_runtime.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    root.addImport("vision_pipeline", pipeline);
+    root.addImport("camera_yuv", camera);
+
+    const runtime_tests = b.addTest(.{ .root_module = root });
+    const run_runtime = b.addRunArtifact(runtime_tests);
+    b.step("test", "Test YOLOE runtime and camera frame integration").dependOn(&run_runtime.step);
+
+    const camera_tests = b.addTest(.{ .root_module = camera });
+    const run_camera = b.addRunArtifact(camera_tests);
+    b.getInstallStep().dependOn(&run_camera.step);
 }
