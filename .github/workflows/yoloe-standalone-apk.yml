@@ -70,7 +70,8 @@ jobs:
         run: |
           set -euo pipefail
           PADDLE_SRC="${RUNNER_TEMP}/PaddleOCR"
-          git clone --depth 1 https://github.com/PaddlePaddle/PaddleOCR.git "${PADDLE_SRC}"
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/PaddlePaddle/PaddleOCR.git "${PADDLE_SRC}"
+          git -C "${PADDLE_SRC}" sparse-checkout set deploy/ppocr-android/ppocr-sdk
           mkdir -p yoloe-object-detector/paddle-ocr-sdk/src/main
           cp -a "${PADDLE_SRC}/deploy/ppocr-android/ppocr-sdk/src/main/." yoloe-object-detector/paddle-ocr-sdk/src/main/
           OCR_ASSETS="yoloe-object-detector/app/src/main/assets/models"
