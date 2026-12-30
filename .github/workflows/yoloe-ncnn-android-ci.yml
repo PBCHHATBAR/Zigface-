@@ -31,7 +31,7 @@ jobs:
       - name: Camera YUV420 conversion tests
         run: zig test aadhaar-vision/android-ncnn/zig/camera_yuv.zig
       - name: Zig FFI module compile and tests
-        run: zig test --dep vision_pipeline --dep camera_yuv -Mroot=aadhaar-vision/android-ncnn/zig/yoloe_runtime.zig -Mvision_pipeline=aadhaar-vision/zig/vision_pipeline.zig -Mcamera_yuv=aadhaar-vision/android-ncnn/zig/camera_yuv.zig
+        run: zig test -lc --dep vision_pipeline --dep camera_yuv -Mroot=aadhaar-vision/android-ncnn/zig/yoloe_runtime.zig -Mvision_pipeline=aadhaar-vision/zig/vision_pipeline.zig -Mcamera_yuv=aadhaar-vision/android-ncnn/zig/camera_yuv.zig
   android-native:
     runs-on: ubuntu-latest
     steps:
