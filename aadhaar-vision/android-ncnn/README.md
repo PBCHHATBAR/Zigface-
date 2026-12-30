@@ -1,6 +1,6 @@
 # YOLOE Open-Vocabulary / NCNN / Zig Android layer
 
-This is the native deployment layer for the Aadhaar Vision workstream. It includes an NCNN C++ inference bridge, a Zig FFI wrapper, and a stride-aware Android YUV_420_888 to RGB888 adapter. The workstream still has no Android application Activity/module, so this layer does not yet produce a complete installable APK.
+This is the native inference layer for the Aadhaar Vision workstream. It includes an NCNN C++ inference backend, a Zig runtime with C ABI exports, and a stride-aware Android YUV_420_888 to RGB888 adapter. CI compiles these into an arm64 Android shared library. The workstream still has no Android camera acquisition Activity/module or APK packaging project.
 
 ## Prompt profile behavior
 
@@ -21,15 +21,16 @@ The output directory contains `model.ncnn.param`, `model.ncnn.bin`, and `manifes
 
 ## Camera frame path
 
-`zig/camera_yuv.zig` converts Android Camera2/Camera NDK-style YUV_420_888 planes to tightly packed RGB888. It respects independent Y/U/V row strides and pixel strides, including interleaved chroma planes, and applies BT.601 limited-range conversion. It validates plane lengths before reading. Use `Detector.inferYuv420` to convert and invoke the NCNN detector in one call.
+`zig/camera_yuv.zig` converts Android Camera2/Camera NDK-style YUV_420_888 planes to tightly packed RGB888. It respects independent Y/U/V row strides and pixel strides, including interleaved chroma planes, and applies BT.601 limited-range conversion. It validates plane lengths before reading. Use the Zig C ABI function `zig_yoloe_infer_yuv420` to pass native camera planes directly to the detector without a Java JNI bridge.
 
-The NCNN bridge expects tightly packed RGB888 (three bytes per pixel, no row padding). Both Zig and C++ check dimensions, use checked size arithmetic, and reject frames above 8192 pixels on either side or 64 MiB of RGB data. The native bridge resizes/letterboxes to 640x640 and scales RGB channels to [0,1]. If your camera source reports a different YUV color standard/range, adapt the conversion coefficients before release.
+The packed RGB entry point is `zig_yoloe_infer_rgb`. Both paths validate dimensions and byte counts. The NCNN backend applies 640x640 letterboxing and scales RGB channels to [0,1].
 
-## Build NCNN for Android arm64
+## Build arm64 Android shared library
 
-Install Android NDK and build NCNN:
+Requirements: Zig 0.13.0, Android NDK 27.2+, CMake 3.22+, and a network connection to clone NCNN.
 
 ```bash
+git clone --depth 1 https://github.com/Tencent/ncnn.git
 cmake -S ncnn -B build/ncnn-android \
   -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
@@ -37,11 +38,7 @@ cmake -S ncnn -B build/ncnn-android \
   -DCMAKE_INSTALL_PREFIX=$PWD/build/ncnn-install
 cmake --build build/ncnn-android --config Release
 cmake --install build/ncnn-android
-```
 
-Then compile the bridge:
-
-```bash
 cmake -S aadhaar-vision/android-ncnn -B build/yoloe-android \
   -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
@@ -49,11 +46,9 @@ cmake -S aadhaar-vision/android-ncnn -B build/yoloe-android \
 cmake --build build/yoloe-android --config Release
 ```
 
-The CI currently builds CPU NCNN for compile validation. Vulkan must be built and benchmarked separately on target devices; keep a CPU fallback because Vulkan is not always faster.
+CMake invokes Zig to compile the detector runtime for `aarch64-linux-android`, then force-links its C ABI exports together with the NCNN backend into `libyoloe_ncnn.so`. CI uses CPU NCNN for compile validation. Vulkan must be built and benchmarked separately on target devices; keep a CPU fallback.
 
-## Zig integration and tests
-
-`zig/yoloe_runtime.zig` wraps the C ABI, validates RGB888 input, exposes inference tensor dimensions, and now provides `inferYuv420` for direct camera-plane adaptation.
+## Zig tests
 
 ```bash
 zig test aadhaar-vision/zig/vision_pipeline.zig
@@ -64,9 +59,9 @@ zig test --dep vision_pipeline --dep camera_yuv \
   -Mcamera_yuv=aadhaar-vision/android-ncnn/zig/camera_yuv.zig
 ```
 
-## Release gates
+## Remaining release gates
 
-- Connect Android NDK camera acquisition and lifecycle to the YUV frame interface.
+- Connect NDK camera acquisition and camera lifecycle (open, stream, stop, close) to `zig_yoloe_infer_yuv420`.
 - Confirm model blob names and tensor layout from a real exported YOLOE NCNN bundle.
 - Compare source PyTorch and NCNN outputs on at least 100 synthetic, masked or otherwise authorized test images.
 - Verify box coordinates, class order, confidence values and false-positive rates before enabling card cropping.
