@@ -148,20 +148,8 @@ jobs:
           unzip -l "$APK" | grep -E 'lib/arm64-v8a/libopencv_java4\.so'
           unzip -l "$APK" | grep -E 'assets/models/(det/inference\.onnx|rec/inference\.onnx|rec/inference\.yml)'
           unzip -l "$APK" | grep -E 'assets/yoloe/(model\.ncnn\.(param|bin)|manifest\.json)'
-          # Check known legacy artifact names only; do not match generic substrings such as face in surface.
-          if unzip -Z1 "$APK" | grep -Ei '(^|/)(libzigface[^/]*|libtensorflowlite[^/]*|[^/]*(barcode|face_recognition|mobilefacenet|blazeface)[^/]*)          ls -lh "$APK"
-
-      - name: Upload standalone YOLOE + PaddleOCR APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: YOLOE-Standalone-Object-Detector-PaddleOCR-ARM64-APK
-          path: yoloe-object-detector/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
-; then
-            echo "Unexpected legacy face/barcode component found in standalone APK"
-            exit 1
-          fi
+          # Reject known legacy artifacts without matching CameraX's libsurface_util_jni.so.
+          ! unzip -Z1 "$APK" | grep -Ei "(^|/)(libzigface[^/]*|libtensorflowlite[^/]*|[^/]*(barcode|face_recognition|mobilefacenet|blazeface)[^/]*)$"
           ls -lh "$APK"
 
       - name: Upload standalone YOLOE + PaddleOCR APK
