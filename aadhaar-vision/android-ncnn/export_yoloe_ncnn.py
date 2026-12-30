@@ -12,7 +12,7 @@ def main():
  p=argparse.ArgumentParser()
  p.add_argument("--profile",choices=sorted(PROFILES),default="aadhaar")
  p.add_argument("--prompts",help="Comma-separated prompt override")
- p.add_argument("--weights",default="yoloe-26n.pt")
+ p.add_argument("--weights",default="yoloe-26n-seg.pt")
  p.add_argument("--imgsz",type=int,default=640)
  p.add_argument("--output",type=Path,default=Path("build/yoloe-aadhaar-ncnn"))
  a=p.parse_args()
@@ -22,9 +22,14 @@ def main():
   from ultralytics import YOLOE
  except ImportError as exc:
   raise SystemExit("Install a YOLOE-capable Ultralytics version") from exc
- model=YOLOE(a.weights)
+ # Load the matching detection-only architecture from the lightweight segmentation checkpoint.
+ # Ultralytics documents this conversion path to remove the mask head for detection deployment.
+ model=YOLOE("yoloe-26n.yaml").load(a.weights)
  model.set_classes(labels)
- exported=Path(model.export(format="ncnn",imgsz=a.imgsz))
+ try:
+  exported=Path(model.export(format="ncnn",imgsz=a.imgsz))
+ except Exception as exc:
+  raise SystemExit("This YOLOE checkpoint/exporter combination does not support NCNN yet; inspect the Ultralytics export error and validate an ONNX→PNNX route before deployment.") from exc
  if not exported.is_dir(): raise SystemExit(f"NCNN export directory missing: {exported}")
  param,binary=exported/"model.ncnn.param",exported/"model.ncnn.bin"
  if not param.is_file() or not binary.is_file():
