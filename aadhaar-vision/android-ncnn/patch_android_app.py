@@ -42,10 +42,12 @@ def patch_legacy_zig_sources() -> None:
 
     if LEGACY_BUILD.is_file():
         source = LEGACY_BUILD.read_text(encoding="utf-8")
+        build_changed = False
         include_anchor = '    lib.addIncludePath(.{ .cwd_relative = tflite_inc });'
-        include_line = '    lib.addIncludePath(.{ .cwd_relative = tflite_inc });\n    lib.addIncludePath(.{ .cwd_relative = "src" });'
+        include_line = include_anchor + '\n    lib.addIncludePath(.{ .cwd_relative = "src" });'
         if 'lib.addIncludePath(.{ .cwd_relative = "src" });' not in source:
             source = replace_once(source, include_anchor, include_line, "SQLite compatibility include path")
+            build_changed = True
         marker = "    const ndk_arch_include = b.fmt("
         if marker not in source:
             anchor = '    lib.addIncludePath(.{ .cwd_relative = ndk_sysroot });'
@@ -58,6 +60,8 @@ def patch_legacy_zig_sources() -> None:
                 + '    lib.addIncludePath(.{ .cwd_relative = ndk_arch_include });'
             )
             source = replace_once(source, anchor, addition, "NDK ABI include path")
+            build_changed = True
+        if build_changed:
             LEGACY_BUILD.write_text(source, encoding="utf-8")
 
 
