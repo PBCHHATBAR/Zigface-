@@ -306,7 +306,7 @@ def patch_android_app() -> None:
     status_next = """                                faceOverlay.updateCardResults(boxes, w, h, rot)
                                 runOnUiThread {
                                     modeBtn.text = if (detector?.isReady == true) {
-                                        "ID CARD (\${boxes.size})"
+                                        "ID CARD (${boxes.size})"
                                     } else {
                                         "ID CARD: model unavailable"
                                     }
