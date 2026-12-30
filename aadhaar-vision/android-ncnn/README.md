@@ -1,6 +1,6 @@
 # YOLOE Open-Vocabulary / NCNN / Zig Android layer
 
-This is the native deployment layer for the Aadhaar Vision workstream. It adds an NCNN C++ inference bridge and a Zig FFI wrapper. The repository workstream still has no Android camera Activity/module, so this layer is not a complete installable APK.
+This is the native deployment layer for the Aadhaar Vision workstream. It includes an NCNN C++ inference bridge, a Zig FFI wrapper, and a stride-aware Android YUV_420_888 to RGB888 adapter. The workstream still has no Android application Activity/module, so this layer does not yet produce a complete installable APK.
 
 ## Prompt profile behavior
 
@@ -19,9 +19,11 @@ The script loads the documented detection-only YOLOE nano architecture from the 
 
 The output directory contains `model.ncnn.param`, `model.ncnn.bin`, and `manifest.json`. Inspect the param file: the bridge currently expects input/output blob names `in0` and `out0`. Verify actual output rank, width, height, channel count, class order and score semantics before enabling the decoder. The Zig decoder currently accepts raw `[cx, cy, w, h, class scores...]` output only.
 
-## Native frame contract
+## Camera frame path
 
-Pass tightly packed RGB888 (three bytes per pixel, no row padding) to `Detector.infer`. The Zig and C++ layers validate dimensions, use checked size multiplication, and reject images above 8192 pixels on either side or 64 MiB of RGB data. Camera APIs that return YUV_420_888 or padded planes must convert/copy into this RGB888 contract before inference. The native bridge applies 640x640 letterboxing and scales RGB channels to [0,1].
+`zig/camera_yuv.zig` converts Android Camera2/Camera NDK-style YUV_420_888 planes to tightly packed RGB888. It respects independent Y/U/V row strides and pixel strides, including interleaved chroma planes, and applies BT.601 limited-range conversion. It validates plane lengths before reading. Use `Detector.inferYuv420` to convert and invoke the NCNN detector in one call.
+
+The NCNN bridge expects tightly packed RGB888 (three bytes per pixel, no row padding). Both Zig and C++ check dimensions, use checked size arithmetic, and reject frames above 8192 pixels on either side or 64 MiB of RGB data. The native bridge resizes/letterboxes to 640x640 and scales RGB channels to [0,1]. If your camera source reports a different YUV color standard/range, adapt the conversion coefficients before release.
 
 ## Build NCNN for Android arm64
 
@@ -49,25 +51,26 @@ cmake --build build/yoloe-android --config Release
 
 The CI currently builds CPU NCNN for compile validation. Vulkan must be built and benchmarked separately on target devices; keep a CPU fallback because Vulkan is not always faster.
 
-## Zig integration
+## Zig integration and tests
 
-`zig/yoloe_runtime.zig` wraps the C ABI, accepts tightly packed RGB888 frames, checks the input byte length before FFI, and returns raw float output plus NCNN tensor dimensions. It imports the shared decoder through a named Zig module.
-
-Run host checks:
+`zig/yoloe_runtime.zig` wraps the C ABI, validates RGB888 input, exposes inference tensor dimensions, and now provides `inferYuv420` for direct camera-plane adaptation.
 
 ```bash
 zig test aadhaar-vision/zig/vision_pipeline.zig
-zig test --dep vision_pipeline \
+zig test aadhaar-vision/android-ncnn/zig/camera_yuv.zig
+zig test --dep vision_pipeline --dep camera_yuv \
   -Mroot=aadhaar-vision/android-ncnn/zig/yoloe_runtime.zig \
-  -Mvision_pipeline=aadhaar-vision/zig/vision_pipeline.zig
+  -Mvision_pipeline=aadhaar-vision/zig/vision_pipeline.zig \
+  -Mcamera_yuv=aadhaar-vision/android-ncnn/zig/camera_yuv.zig
 ```
 
 ## Release gates
 
-- Confirm model blob names and tensor layout from the exported NCNN bundle.
+- Connect Android NDK camera acquisition and lifecycle to the YUV frame interface.
+- Confirm model blob names and tensor layout from a real exported YOLOE NCNN bundle.
 - Compare source PyTorch and NCNN outputs on at least 100 synthetic, masked or otherwise authorized test images.
 - Verify box coordinates, class order, confidence values and false-positive rates before enabling card cropping.
 - Do not place real Aadhaar images in public Colab notebooks, CI logs or public model artifacts.
 - Keep inference offline; do not transmit images or extracted identity fields.
 - Review Ultralytics licensing before distribution: https://www.ultralytics.com/license
-- No APK, measured accuracy, device latency, or Vulkan-performance claim is made until built and tested on target hardware.
+- No APK, measured accuracy, phone latency, or Vulkan-performance claim is made until built and tested on target hardware.
