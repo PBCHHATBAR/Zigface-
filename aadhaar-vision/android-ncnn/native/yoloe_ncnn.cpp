@@ -41,10 +41,10 @@ extern "C" int yoloe_infer(yoloe_handle h,const uint8_t* rgb,int w,int ht,float*
  if(result.elembits()!=32) return -5;
  size_t n=result.total()*size_t(result.elempack);
  if(n>cap) return -6;
- int nd=std::min(3,result.dims);
+ int nd=std::min(4,result.dims);
  if(nd>dims_cap) return -7;
  const float* src=static_cast<const float*>(result.data);
  std::memcpy(out,src,n*sizeof(float));
- dims[0]=result.dims; if(nd>1)dims[1]=result.w; if(nd>2)dims[2]=result.h;
+ dims[0]=result.dims; if(nd>1)dims[1]=result.w; if(nd>2)dims[2]=result.h; if(nd>3)dims[3]=result.c;
  *count=n; *dims_count=nd; return 0;
 }
