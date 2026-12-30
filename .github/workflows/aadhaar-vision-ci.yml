@@ -55,6 +55,13 @@ jobs:
                           print("\\n===== " + name + " =====")
                           body = bundle.read(name).decode("utf-8", errors="replace")
                           print(body[:16000])
+                  for name in entries:
+                      if name.lower().endswith(".zig"):
+                          body = bundle.read(name).decode("utf-8", errors="replace")
+                          relevant = [line for line in body.splitlines() if "sqlite" in line.lower() or "@cImport" in line or "@cInclude" in line]
+                          if relevant:
+                              print("\\n===== SQLITE/C IMPORT REFERENCES: " + name + " =====")
+                              print("\\n".join(relevant))
           PY
 
       - name: Install Zig 0.13.0
