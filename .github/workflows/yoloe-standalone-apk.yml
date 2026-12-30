@@ -19,6 +19,7 @@ concurrency:
 env:
   NDK_VERSION: "27.0.12077973"
   MODEL_RUN_ID: "52750972582"
+  PADDLEOCR_REF: "5cf92330404ea5860077b488557bdce2268e980e"
 
 jobs:
   build:
@@ -70,10 +71,18 @@ jobs:
         run: |
           set -euo pipefail
           PADDLE_SRC="${RUNNER_TEMP}/PaddleOCR"
-          git clone --depth 1 --filter=blob:none --sparse https://github.com/PaddlePaddle/PaddleOCR.git "${PADDLE_SRC}"
+          git clone --depth 1 --filter=blob:none --no-checkout https://github.com/PaddlePaddle/PaddleOCR.git "${PADDLE_SRC}"
+          git -C "${PADDLE_SRC}" fetch --depth 1 origin "${PADDLEOCR_REF}"
+          git -C "${PADDLE_SRC}" checkout --detach FETCH_HEAD
+          git -C "${PADDLE_SRC}" sparse-checkout init --cone
           git -C "${PADDLE_SRC}" sparse-checkout set deploy/ppocr-android/ppocr-sdk
+          SDK_SRC="${PADDLE_SRC}/deploy/ppocr-android/ppocr-sdk/src/main"
+          test -s "${SDK_SRC}/java/com/paddle/ocr/PaddleOCR.kt"
+          test -s "${SDK_SRC}/java/com/paddle/ocr/PaddleOCRConfig.kt"
+          test -s "${SDK_SRC}/java/com/paddle/ocr/EngineConfig.kt"
+          test -s "${SDK_SRC}/java/com/paddle/ocr/util/OpenCVUtils.kt"
           mkdir -p yoloe-object-detector/paddle-ocr-sdk/src/main
-          cp -a "${PADDLE_SRC}/deploy/ppocr-android/ppocr-sdk/src/main/." yoloe-object-detector/paddle-ocr-sdk/src/main/
+          cp -a "${SDK_SRC}/." yoloe-object-detector/paddle-ocr-sdk/src/main/
           OCR_ASSETS="yoloe-object-detector/app/src/main/assets/models"
           mkdir -p "${OCR_ASSETS}/det" "${OCR_ASSETS}/rec"
           curl -fL --retry 4 --retry-delay 2 \
