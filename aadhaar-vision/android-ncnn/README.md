@@ -1,6 +1,6 @@
 # YOLOE Open-Vocabulary / NCNN / Zig Android layer
 
-This is the native inference layer for the Aadhaar Vision workstream. It includes an NCNN C++ inference backend, a Zig runtime with C ABI exports, and a stride-aware Android YUV_420_888 to RGB888 adapter. CI compiles these into an arm64 Android shared library. The workstream still has no Android camera acquisition Activity/module or APK packaging project.
+This is the native inference layer for the Aadhaar Vision workstream. It includes an NCNN C++ inference backend, a reusable Zig runtime, a separate Zig C ABI export module, and a stride-aware Android YUV_420_888 to RGB888 adapter. The intended build combines them into an arm64 Android shared library. The workstream still has no Android camera acquisition Activity/module or APK packaging project.
 
 ## Prompt profile behavior
 
@@ -46,7 +46,16 @@ cmake -S aadhaar-vision/android-ncnn -B build/yoloe-android \
 cmake --build build/yoloe-android --config Release
 ```
 
-CMake invokes Zig to compile the detector runtime for `aarch64-linux-android`, then force-links its C ABI exports together with the NCNN backend into `libyoloe_ncnn.so`. CI uses CPU NCNN for compile validation. Vulkan must be built and benchmarked separately on target devices; keep a CPU fallback.
+CMake invokes Zig to compile `zig/yoloe_exports.zig` (which imports the reusable `yoloe_runtime` module) for `aarch64-linux-android`, then force-links its C ABI exports together with the NCNN backend into `libyoloe_ncnn.so`. Consumers can include `native/yoloe_zig.h` to call the `zig_yoloe_*` functions. CI uses CPU NCNN for compile validation. Vulkan must be built and benchmarked separately on target devices; keep a CPU fallback.
+
+## Zig C ABI
+
+The C-facing functions are declared in `native/yoloe_zig.h` and implemented in `zig/yoloe_exports.zig`:
+- `zig_yoloe_create` / `zig_yoloe_destroy` manage a detector instance.
+- `zig_yoloe_infer_rgb` accepts packed RGB888.
+- `zig_yoloe_infer_yuv420` accepts Y, U and V plane pointers, lengths, row strides and pixel strides.
+
+The runtime keeps C ABI exports separate from unit-testable Zig algorithms so the shared vision and camera modules can be tested on the host without linking the Android inference backend.
 
 ## Zig tests
 
