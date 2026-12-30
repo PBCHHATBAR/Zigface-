@@ -46,6 +46,8 @@ jobs:
                       "README.md", "settings.gradle.kts", "build.gradle.kts", "gradle.properties",
                       "app/build.gradle.kts", "app/src/main/AndroidManifest.xml",
                       "app/src/main/java/com/example/zigface/MainActivity.kt",
+                      "app/src/main/java/com/example/zigface/FaceOverlayView.kt",
+                      "app/src/main/res/layout/activity_main.xml",
                       "app/src/main/java/com/example/zigface/ZigFaceEngine.kt",
                       "app/src/main/java/com/example/zigface/BarcodeEngine.kt",
                       "zig/build.zig", "zig/src/main.zig", "zig/src/face_tracker.zig"
