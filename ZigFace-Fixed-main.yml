@@ -16,7 +16,7 @@ env:
   ZIG_VERSION: "0.13.0"
   NDK_VERSION: "27.0.12077973"
   SQLITE_ZIP_URL: "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip"
-  TFLITE_AAR_URL: "https://repo.maven.apache.org/maven2/org/tensorflow/tensorflow-lite/2.17.0/tensorflow-lite-2.17.0.aar"
+  TFLITE_AAR_URL: "https://repo.maven.apache.org/maven2/org/tensorflow/tensorflow-lite/2.16.1/tensorflow-lite-2.16.1.aar"
   BLAZEFACE_URL: "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/blaze_face_short_range.tflite"
   MOBILEFACENET_FALLBACK_URL: "https://raw.githubusercontent.com/MCarlomagno/FaceRecognitionAuth/master/assets/mobilefacenet.tflite"
 
