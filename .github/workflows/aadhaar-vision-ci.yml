@@ -48,7 +48,7 @@ jobs:
                       "app/src/main/java/com/example/zigface/MainActivity.kt",
                       "app/src/main/java/com/example/zigface/ZigFaceEngine.kt",
                       "app/src/main/java/com/example/zigface/BarcodeEngine.kt",
-                      "zig/build.zig", "zig/src/main.zig"
+                      "zig/build.zig", "zig/src/main.zig", "zig/src/face_tracker.zig"
                   ]
                   for name in selected:
                       if name in entries:
