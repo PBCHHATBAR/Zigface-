@@ -11,6 +11,7 @@ KOTLIN_TARGET = Path("app/src/main/java/com/example/zigface/YoloeNcnn.kt")
 LEGACY_BUILD = Path("zig/build.zig")
 LEGACY_TRACKER = Path("zig/src/face_tracker.zig")
 LEGACY_FACE_DB = Path("zig/src/face_db.zig")
+LEGACY_OVERLAY = Path("app/src/main/java/com/example/zigface/FaceOverlayView.kt")
 SQLITE_COMPAT_HEADER = Path("zig/src/sqlite3_zig.h")
 
 
@@ -73,6 +74,154 @@ def patch_legacy_zig_sources() -> None:
             build_changed = True
         if build_changed:
             LEGACY_BUILD.write_text(source, encoding="utf-8")
+
+
+
+def patch_legacy_overlay() -> None:
+    """Draw YOLOE card boxes on the existing face/barcode preview overlay."""
+    if not LEGACY_OVERLAY.is_file():
+        raise SystemExit(f"Archived preview overlay missing: {LEGACY_OVERLAY}")
+    source = LEGACY_OVERLAY.read_text(encoding="utf-8")
+
+    if "fun updateCardResults(" not in source:
+        class_anchor = "class FaceOverlayView @JvmOverloads constructor("
+        card_type = """private data class CardOverlayItem(
+    val detection: YoloeDetection
+)
+
+"""
+        source = replace_once(source, class_anchor, card_type + class_anchor, "card overlay type")
+
+        state_anchor = "    private var barcodes: List<DecodedBarcode> = emptyList()"
+        state_addition = state_anchor + """
+    @Volatile
+    private var cardDetections: List<CardOverlayItem> = emptyList()
+    @Volatile
+    private var cardImageWidth: Int = 0
+    @Volatile
+    private var cardImageHeight: Int = 0
+    @Volatile
+    private var cardRotationDegrees: Int = 0"""
+        source = replace_once(source, state_anchor, state_addition, "card overlay state")
+
+        paint_anchor = "    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {"
+        paints = """    private val cardBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#22D3EE")
+        style = Paint.Style.STROKE
+        strokeWidth = 7f
+    }
+
+    private val cardLabelBgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.parseColor("#CC0E7490")
+        style = Paint.Style.FILL
+    }
+
+"""
+        source = replace_once(source, paint_anchor, paints + paint_anchor, "card overlay paints")
+
+        clear_anchor = """    fun clearAll() {
+        faces = emptyList()
+        barcodes = emptyList()
+        postInvalidate()
+    }"""
+        clear_next = """    fun updateCardResults(
+        detections: List<YoloeDetection>,
+        imageWidth: Int,
+        imageHeight: Int,
+        rotationDegrees: Int
+    ) {
+        cardDetections = detections.map { CardOverlayItem(it) }
+        cardImageWidth = imageWidth
+        cardImageHeight = imageHeight
+        cardRotationDegrees = rotationDegrees
+        postInvalidate()
+    }
+
+    fun clearAll() {
+        faces = emptyList()
+        barcodes = emptyList()
+        cardDetections = emptyList()
+        postInvalidate()
+    }"""
+        source = replace_once(source, clear_anchor, clear_next, "card overlay update method")
+
+        draw_anchor = """            canvas.drawText(caption, rect.left + 10f, labelTop + 33f, textPaint)
+        }
+    }
+}"""
+        draw_next = """            canvas.drawText(caption, rect.left + 10f, labelTop + 33f, textPaint)
+        }
+
+        for (item in cardDetections) {
+            val detection = item.detection
+            val rect = mapCardRect(
+                RectF(detection.x1, detection.y1, detection.x2, detection.y2),
+                w,
+                h,
+                cardImageWidth,
+                cardImageHeight,
+                cardRotationDegrees
+            )
+            cardBoxPaint.color = Color.parseColor("#22D3EE")
+            cardLabelBgPaint.color = Color.parseColor("#CC0E7490")
+            canvas.drawRoundRect(rect, 14f, 14f, cardBoxPaint)
+            val caption = "\${detection.label} \${(detection.confidence * 100f).toInt()}%"
+            val textW = textPaint.measureText(caption)
+            val labelTop = (rect.top - 48f).coerceAtLeast(140f)
+            canvas.drawRect(rect.left, labelTop, rect.left + textW + 20f, labelTop + 44f, cardLabelBgPaint)
+            canvas.drawText(caption, rect.left + 10f, labelTop + 33f, textPaint)
+        }
+    }
+}"""
+        source = replace_once(source, draw_anchor, draw_next, "card overlay drawing")
+
+        map_anchor = "    override fun onDraw(canvas: Canvas) {"
+        map_method = """    private fun mapCardRect(
+        box: RectF,
+        viewWidth: Float,
+        viewHeight: Float,
+        imageWidth: Int,
+        imageHeight: Int,
+        rotationDegrees: Int
+    ): RectF {
+        if (imageWidth <= 0 || imageHeight <= 0 || viewWidth <= 0f || viewHeight <= 0f) {
+            return RectF()
+        }
+        val rotation = ((rotationDegrees % 360) + 360) % 360
+        val rotated = when (rotation) {
+            90 -> RectF(1f - box.bottom, box.left, 1f - box.top, box.right)
+            180 -> RectF(1f - box.right, 1f - box.bottom, 1f - box.left, 1f - box.top)
+            270 -> RectF(box.top, 1f - box.right, box.bottom, 1f - box.left)
+            else -> RectF(box)
+        }
+        val displayWidth = if (rotation == 90 || rotation == 270) imageHeight.toFloat() else imageWidth.toFloat()
+        val displayHeight = if (rotation == 90 || rotation == 270) imageWidth.toFloat() else imageHeight.toFloat()
+        val imageAspect = displayWidth / displayHeight
+        val viewAspect = viewWidth / viewHeight
+        var left = rotated.left
+        var right = rotated.right
+        var top = rotated.top
+        var bottom = rotated.bottom
+        // PreviewView FILL_CENTER applies a symmetric center crop on the excess axis.
+        if (imageAspect > viewAspect) {
+            val scale = imageAspect / viewAspect
+            val crop = (scale - 1f) * 0.5f
+            left = left * scale - crop
+            right = right * scale - crop
+        } else {
+            val scale = viewAspect / imageAspect
+            val crop = (scale - 1f) * 0.5f
+            top = top * scale - crop
+            bottom = bottom * scale - crop
+        }
+        return mapRect(RectF(left, top, right, bottom), viewWidth, viewHeight)
+    }
+
+    override fun onDraw(canvas: Canvas) {"""
+        source = replace_once(source, map_anchor, map_method, "card preview coordinate mapper")
+        LEGACY_OVERLAY.write_text(source, encoding="utf-8")
+    elif "mapCardRect(" not in source:
+        raise RuntimeError("Card overlay method exists but coordinate mapper is missing")
 
 
 def patch_android_app() -> None:
@@ -145,6 +294,27 @@ def patch_android_app() -> None:
             "detector shutdown",
         )
         MAIN.write_text(text, encoding="utf-8")
+
+
+    # Keep preview crop explicit and draw ID-card detections in the shared overlay.
+    main_source = MAIN.read_text(encoding="utf-8")
+    preview_anchor = "        previewView = findViewById(R.id.previewView)"
+    preview_next = preview_anchor + "\n        previewView.scaleType = PreviewView.ScaleType.FILL_CENTER"
+    if "previewView.scaleType = PreviewView.ScaleType.FILL_CENTER" not in main_source:
+        main_source = replace_once(main_source, preview_anchor, preview_next, "preview fill-center scale type")
+    status_anchor = "                                runOnUiThread { modeBtn.text = status }"
+    status_next = """                                faceOverlay.updateCardResults(boxes, w, h, rot)
+                                runOnUiThread {
+                                    modeBtn.text = if (detector?.isReady == true) {
+                                        "ID CARD (\${boxes.size})"
+                                    } else {
+                                        "ID CARD: model unavailable"
+                                    }
+                                }"""
+    if "faceOverlay.updateCardResults(boxes, w, h, rot)" not in main_source:
+        main_source = replace_once(main_source, status_anchor, status_next, "card result overlay call")
+    MAIN.write_text(main_source, encoding="utf-8")
+    patch_legacy_overlay()
 
     KOTLIN_TARGET.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(KOTLIN_SOURCE, KOTLIN_TARGET)
