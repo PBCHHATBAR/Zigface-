@@ -144,11 +144,11 @@ jobs:
             -DNCNN_BUILD_TOOLS=OFF -DNCNN_BUILD_EXAMPLES=OFF \
             -DNCNN_BUILD_BENCHMARK=OFF -DNCNN_BUILD_TESTS=OFF \
             -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-host-install"
-          cmake --build "$RUNNER_TEMP/ncnn-host-build" --config Release --parallel 2
+          cmake --build "$RUNNER_TEMP/ncnn-host-build" --config Release --parallel "$(nproc)"
           cmake --install "$RUNNER_TEMP/ncnn-host-build"
           cmake -S aadhaar-vision/android-ncnn/validation -B "$RUNNER_TEMP/yoloe-probe-build" \
             -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/ncnn-host-install"
-          cmake --build "$RUNNER_TEMP/yoloe-probe-build" --config Release --parallel 2
+          cmake --build "$RUNNER_TEMP/yoloe-probe-build" --config Release --parallel "$(nproc)"
           EXPECTED_CHANNELS="$(python -c 'import json; print(4 + json.load(open("build/yoloe-aadhaar-ncnn/manifest.json"))["class_count"])')"
           "$RUNNER_TEMP/yoloe-probe-build/yoloe_model_probe" \
             build/yoloe-aadhaar-ncnn/model.ncnn.param \
@@ -250,7 +250,7 @@ jobs:
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
             -DNCNN_VULKAN=OFF -DNCNN_BUILD_TOOLS=OFF -DNCNN_BUILD_EXAMPLES=OFF \
             -DNCNN_BUILD_BENCHMARK=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-install"
-          cmake --build "$RUNNER_TEMP/ncnn-build" --config Release --parallel 2
+          cmake --build "$RUNNER_TEMP/ncnn-build" --config Release --parallel "$(nproc)"
           cmake --install "$RUNNER_TEMP/ncnn-build"
 
       - name: Build YOLOE NCNN plus Zig JNI library
@@ -261,7 +261,7 @@ jobs:
             -DCMAKE_TOOLCHAIN_FILE="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}/build/cmake/android.toolchain.cmake" \
             -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-24 \
             -DNCNN_DIR="$RUNNER_TEMP/ncnn-install/lib/cmake/ncnn"
-          cmake --build "$RUNNER_TEMP/yoloe-build" --config Release --parallel 2
+          cmake --build "$RUNNER_TEMP/yoloe-build" --config Release --parallel "$(nproc)"
           test -s "$RUNNER_TEMP/yoloe-build/libyoloe_ncnn.so"
           cp "$RUNNER_TEMP/yoloe-build/libyoloe_ncnn.so" app/src/main/jniLibs/arm64-v8a/
           # Package NCNN as a shared dependency only when the selected build emits one.
