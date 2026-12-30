@@ -46,8 +46,8 @@ file(WRITE "${YOLOE_ZIG_LIBC_CONFIG}"
   "gcc_dir=\n"
 )
 
-# Build the Zig detector/decoder as an Android arm64 static library. Its C ABI
-# exports are force-linked into the final shared object for NDK camera hosts.
+# Compile the Zig C ABI as an Android arm64 static library. The final shared
+# library force-links all Zig exports alongside the NCNN C++ backend.
 set(ZIG_RUNTIME_LIB "${CMAKE_CURRENT_BINARY_DIR}/libyoloe_zig_runtime.a")
 add_custom_command(
   OUTPUT "${ZIG_RUNTIME_LIB}"
@@ -58,13 +58,17 @@ add_custom_command(
     -static
     --libc "${YOLOE_ZIG_LIBC_CONFIG}"
     -lc
+    --dep yoloe_runtime
+    --dep camera_yuv
+    -Mroot=${CMAKE_CURRENT_SOURCE_DIR}/zig/yoloe_exports.zig
     --dep vision_pipeline
     --dep camera_yuv
-    -Mroot=${CMAKE_CURRENT_SOURCE_DIR}/zig/yoloe_runtime.zig
+    -Myoloe_runtime=${CMAKE_CURRENT_SOURCE_DIR}/zig/yoloe_runtime.zig
     -Mvision_pipeline=${CMAKE_CURRENT_SOURCE_DIR}/../zig/vision_pipeline.zig
     -Mcamera_yuv=${CMAKE_CURRENT_SOURCE_DIR}/zig/camera_yuv.zig
     -femit-bin=${ZIG_RUNTIME_LIB}
   DEPENDS
+    zig/yoloe_exports.zig
     zig/yoloe_runtime.zig
     zig/camera_yuv.zig
     ../zig/vision_pipeline.zig
