@@ -101,18 +101,18 @@ class MainActivity : ComponentActivity() {
             setPadding(0, 0, 0, dp(4))
         }
         ocrButton = Button(this).apply {
-            text = "Capture detected object & extract text"
+            text = "Extract text from detected region"
             isAllCaps = false
             isEnabled = false
             setOnClickListener {
                 if (ocrBusy.get()) return@setOnClickListener
                 captureOcrRequested.set(true)
                 ocrButton.isEnabled = false
-                ocrStatus.text = "Capturing the current detected region…"
+                ocrStatus.text = "Capturing the detected object / ID-card region…"
             }
         }
         ocrText = EditText(this).apply {
-            hint = "Recognized text will appear here. Edit it, then copy into a form."
+            hint = "Extracted text appears here. Edit it, then copy and paste into a form."
             setHintTextColor(Color.LTGRAY)
             setTextColor(Color.WHITE)
             textSize = 14f
@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
         val copyButton = Button(this).apply {
-            text = "Copy extracted text"
+            text = "Copy text for form"
             isAllCaps = false
             setOnClickListener {
                 val value = ocrText.text.toString()
@@ -135,7 +135,7 @@ class MainActivity : ComponentActivity() {
                 } else {
                     val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     clipboard.setPrimaryClip(ClipData.newPlainText("PaddleOCR text", value))
-                    Toast.makeText(this@MainActivity, "Text copied. Paste it into your form.", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@MainActivity, "Text copied. Open the form and paste.", Toast.LENGTH_SHORT).show()
                 }
             }
         }
@@ -305,11 +305,13 @@ class MainActivity : ComponentActivity() {
         }
         val selected = detections.maxByOrNull { detection ->
             val label = detection.label.lowercase()
-            val cardPriority = if (
-                label.contains("card") || label.contains("aadhaar") ||
-                label.contains("aadhar") || label.contains("identity")
+            val documentPriority = if (
+                listOf(
+                    "card", "idcard", "aadhaar", "aadhar", "identity",
+                    "passport", "document", "voter", "pan", "license", "licence"
+                ).any(label::contains)
             ) 1f else 0f
-            cardPriority + detection.confidence
+            documentPriority + detection.confidence
         }
         if (selected == null) return upright
 
