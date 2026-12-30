@@ -29,7 +29,7 @@ The archived face/barcode Zig runtime is patched at build time for Zig 0.13 and 
 
 The archived app already uses CameraX `ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888`. `android/YoloeNcnn.kt` accepts an `ImageProxy`, slices the plane buffers without copying them into Kotlin byte arrays, and calls JNI in `native/yoloe_jni.cpp`. JNI forwards the Y/U/V pointers, lengths, row strides and pixel strides to the Zig C ABI. Zig converts the planes into packed RGB888, then NCNN runs the detector.
 
-The app overlay script adds a fourth scan mode, **ID CARD**, and routes camera frames through the YOLOE detector. The current UI shows the top detected class labels and confidence in the mode control; box coordinates are returned normalized for the next overlay/cropping milestone. Camera lifecycle and preview remain managed by the existing CameraX/Kotlin app at present; this is not yet a pure-NDK camera lifecycle.
+The app overlay script adds a fourth scan mode, **ID CARD**, and routes camera frames through the YOLOE detector. The existing full-screen `FaceOverlayView` now draws cyan card rectangles and class/confidence captions alongside the current face/barcode overlays. It maps the detector's normalized boxes through the `ImageProxy` rotation and the preview's explicit `FILL_CENTER` crop, and mirrors the horizontal axis for the front camera. The overlay transform still needs real-device calibration against the CameraX preview, especially for sensor crop regions and OEM camera behavior. Camera lifecycle and preview remain managed by the existing CameraX/Kotlin app; this is not a pure-NDK camera lifecycle.
 
 The YUV adapter handles independent Y/U/V row and pixel strides, including interleaved chroma planes, and currently applies BT.601 limited-range conversion. Validate color handling on target camera devices. NCNN applies 640x640 letterboxing and normalizes RGB to [0,1].
 
@@ -94,7 +94,7 @@ zig test --dep vision_pipeline --dep camera_yuv \
 - Run the end-to-end APK workflow and confirm the APK packages all three native libraries and the NCNN model assets.
 - Validate the actual NCNN output tensor shape, class order, coordinate semantics and confidence scores with the exported checkpoint.
 - Compare source PyTorch and NCNN outputs on at least 100 synthetic or otherwise authorized test images.
-- Confirm camera orientation/crop mapping and draw the returned normalized boxes on the preview before using them for card cropping.
+- Calibrate the current rotation/FILL_CENTER box mapping on target devices and verify the card rectangles track the live preview before using them for card cropping.
 - Measure accuracy, false positives, memory use and latency on a real arm64 phone. No such benchmark has been recorded yet.
 - Do not place real Aadhaar images in public Colab notebooks, CI logs or public model artifacts.
 - Keep inference offline; do not transmit images or extracted identity fields.
