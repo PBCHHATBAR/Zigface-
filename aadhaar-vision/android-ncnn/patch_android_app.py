@@ -48,6 +48,16 @@ def patch_legacy_zig_sources() -> None:
         if 'lib.addIncludePath(.{ .cwd_relative = "src" });' not in source:
             source = replace_once(source, include_anchor, include_line, "SQLite compatibility include path")
             build_changed = True
+        option_anchor = '    const jnilibs_dir = b.option([]const u8, "jnilibs", "Path to app/src/main/jniLibs") orelse "../app/src/main/jniLibs";'
+        option_line = option_anchor + '\\n    const libc_file = b.option([]const u8, "libc-file", "Android NDK Zig libc configuration file") orelse "";'
+        if "const libc_file = b.option" not in source:
+            source = replace_once(source, option_anchor, option_line, "Android libc config option")
+            build_changed = True
+        libc_anchor = "    lib.linkLibC();"
+        libc_line = '    if (libc_file.len > 0) lib.setLibCFile(.{ .cwd_relative = libc_file });\\n    lib.linkLibC();'
+        if "lib.setLibCFile" not in source:
+            source = replace_once(source, libc_anchor, libc_line, "Android libc config hookup")
+            build_changed = True
         marker = "    const ndk_arch_include = b.fmt("
         if marker not in source:
             anchor = '    lib.addIncludePath(.{ .cwd_relative = ndk_sysroot });'
