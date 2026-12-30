@@ -48,7 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "ndk:${NDK_VERSION}" "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager "ndk;${NDK_VERSION}" "platforms;android-35" "build-tools;35.0.0"
           test -d "${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
 
       - name: Set up Zig
