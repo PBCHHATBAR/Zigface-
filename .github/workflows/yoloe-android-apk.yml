@@ -191,10 +191,14 @@ jobs:
         run: |
           set -euo pipefail
           NDK_SYSROOT="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/include"
-          zig build -Doptimize=ReleaseFast -Dabi=arm64-v8a \
+          if ! zig build -Doptimize=ReleaseFast -Dabi=arm64-v8a \
             -Dndk-sysroot="${NDK_SYSROOT}" \
             -Dtflite-inc="${GITHUB_WORKSPACE}/third_party/tflite_c/include" \
-            -Djnilibs="${GITHUB_WORKSPACE}/app/src/main/jniLibs"
+            -Djnilibs="${GITHUB_WORKSPACE}/app/src/main/jniLibs"; then
+            echo "===== Generated Zig C import around reported line 1457 ====="
+            find "${HOME}/.cache/zig/o" -name cimport.zig -type f -mmin -3 -print -exec sed -n '1448,1465p' {} \; || true
+            exit 1
+          fi
           test -s zig-out/lib/arm64-v8a/libzigface.so
           cp zig-out/lib/arm64-v8a/libzigface.so "${GITHUB_WORKSPACE}/app/src/main/jniLibs/arm64-v8a/"
 
