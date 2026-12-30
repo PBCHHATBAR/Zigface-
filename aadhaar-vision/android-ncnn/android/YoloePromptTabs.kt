@@ -37,7 +37,7 @@ class YoloePromptTabs private constructor(
     private lateinit var promptInput: EditText
     private lateinit var statusText: TextView
     private lateinit var labelText: TextView
-    private lateinit var promptList: LinearLayout
+    private lateinit var promptList: LinearLayout\n    private lateinit var promptScroll: ScrollView
     private var selectedVisualPrompt: File? = null
 
     companion object {
@@ -213,7 +213,7 @@ class YoloePromptTabs private constructor(
         statusText.text = "Testing only: $prompt"
         onTestingSelected()
         // The camera view and its live YOLOE bounding-box overlay are now visible.
-        root.findViewWithTag<View>("yoloe_training_panel")?.visibility = View.GONE
+        promptScroll.visibility = View.GONE
     }
 
     private fun saveVisualPrompt(uri: Uri) {
