@@ -38,7 +38,7 @@ class YoloeNcnn(private val context: Context) : AutoCloseable {
     }
 
     private var handle: Long = 0L
-    private var labels: List<String> = emptyList()
+    private var labels: List<String> = emptyList()\n    @Volatile private var activeClassIds: Set<Int>? = null
 
     private external fun nativeCreate(modelDirectory: String, useVulkan: Boolean, threads: Int): Long
     private external fun nativeDestroy(handle: Long)
@@ -128,8 +128,10 @@ class YoloeNcnn(private val context: Context) : AutoCloseable {
             Log.w(TAG, "Native decoder returned malformed box array (${raw.size} floats)")
             return emptyList()
         }
-        return (raw.indices step 6).map { offset ->
+        val selectedClassIds = activeClassIds
+        return (raw.indices step 6).mapNotNull { offset ->
             val classId = raw[offset + 5].toInt()
+            if (selectedClassIds != null && classId !in selectedClassIds) return@mapNotNull null
             YoloeDetection(
                 x1 = raw[offset].coerceIn(0f, 1f),
                 y1 = raw[offset + 1].coerceIn(0f, 1f),
@@ -140,6 +142,21 @@ class YoloeNcnn(private val context: Context) : AutoCloseable {
                 label = labels.getOrNull(classId) ?: "class-$classId"
             )
         }
+    }
+
+    /**
+     * Selects one text label already embedded in this exported YOLOE model.
+     * New labels require exporting a new prompt profile and rebuilding the APK.
+     */
+    fun setActiveTextPrompt(prompt: String): Boolean {
+        val classId = labels.indexOfFirst { it.equals(prompt.trim(), ignoreCase = true) }
+        if (classId < 0) return false
+        activeClassIds = setOf(classId)
+        return true
+    }
+
+    fun clearActivePrompt() {
+        activeClassIds = null
     }
 
     @Synchronized
