@@ -73,9 +73,9 @@ jobs:
           PADDLE_SRC="${RUNNER_TEMP}/PaddleOCR"
           git clone --depth 1 --filter=blob:none --no-checkout https://github.com/PaddlePaddle/PaddleOCR.git "${PADDLE_SRC}"
           git -C "${PADDLE_SRC}" fetch --depth 1 origin "${PADDLEOCR_REF}"
-          git -C "${PADDLE_SRC}" checkout --detach FETCH_HEAD
           git -C "${PADDLE_SRC}" sparse-checkout init --cone
           git -C "${PADDLE_SRC}" sparse-checkout set deploy/ppocr-android/ppocr-sdk
+          git -C "${PADDLE_SRC}" checkout --detach FETCH_HEAD
           SDK_SRC="${PADDLE_SRC}/deploy/ppocr-android/ppocr-sdk/src/main"
           test -s "${SDK_SRC}/java/com/paddle/ocr/PaddleOCR.kt"
           test -s "${SDK_SRC}/java/com/paddle/ocr/PaddleOCRConfig.kt"
