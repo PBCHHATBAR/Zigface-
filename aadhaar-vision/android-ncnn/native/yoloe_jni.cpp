@@ -2,8 +2,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <new>
-#include <vector>
 #include "yoloe_zig.h"
 
 namespace {
@@ -70,50 +70,47 @@ Java_com_example_zigface_YoloeNcnn_nativeDetectYuv420(
     const uint8_t* v = directBytes(env, v_buffer, &v_length);
     if (!y || !u || !v) return emptyResult(env);
 
-    try {
-        std::vector<float> raw(kRawCapacity);
-        int dimensions[4] = {0, 0, 0, 0};
-        int dimensions_count = 0;
-        size_t raw_count = 0;
-        const int infer_status = zig_yoloe_infer_yuv420(
-            reinterpret_cast<void*>(handle),
-            y, y_length, static_cast<size_t>(y_row_stride), static_cast<size_t>(y_pixel_stride),
-            u, u_length, static_cast<size_t>(u_row_stride), static_cast<size_t>(u_pixel_stride),
-            v, v_length, static_cast<size_t>(v_row_stride), static_cast<size_t>(v_pixel_stride),
-            width, height, raw.data(), raw.size(), &raw_count,
-            dimensions, 4, &dimensions_count);
-        if (infer_status != 0 || raw_count == 0 || raw_count > raw.size() ||
-            dimensions_count < 1 || dimensions_count > 4) {
-            return emptyResult(env);
-        }
-
-        const size_t channels = static_cast<size_t>(class_count) + 4u;
-        if (raw_count % channels != 0) return emptyResult(env);
-        const size_t anchors = raw_count / channels;
-        if (anchors == 0 || anchors > 100000) return emptyResult(env);
-
-        std::vector<float> decoded(kMaxDecodedBoxes * kBoxStride);
-        size_t box_count = 0;
-        const int decode_status = zig_yoloe_decode(
-            raw.data(), raw_count, static_cast<size_t>(class_count), anchors,
-            static_cast<size_t>(input_size), static_cast<size_t>(input_size),
-            static_cast<size_t>(width), static_cast<size_t>(height),
-            confidence_threshold, iou_threshold,
-            decoded.data(), decoded.size(), &box_count);
-        if (decode_status != 0 || box_count > kMaxDecodedBoxes) return emptyResult(env);
-
-        const size_t value_count = box_count * kBoxStride;
-        if (value_count > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
-            return emptyResult(env);
-        }
-        jfloatArray result = env->NewFloatArray(static_cast<jsize>(value_count));
-        if (!result || value_count == 0) return result;
-        env->SetFloatArrayRegion(result, 0, static_cast<jsize>(value_count), decoded.data());
-        if (env->ExceptionCheck()) return nullptr;
-        return result;
-    } catch (const std::bad_alloc&) {
-        return emptyResult(env);
-    } catch (...) {
+    std::unique_ptr<float[]> raw(new (std::nothrow) float[kRawCapacity]);
+    if (!raw) return emptyResult(env);
+    int dimensions[4] = {0, 0, 0, 0};
+    int dimensions_count = 0;
+    size_t raw_count = 0;
+    const int infer_status = zig_yoloe_infer_yuv420(
+        reinterpret_cast<void*>(handle),
+        y, y_length, static_cast<size_t>(y_row_stride), static_cast<size_t>(y_pixel_stride),
+        u, u_length, static_cast<size_t>(u_row_stride), static_cast<size_t>(u_pixel_stride),
+        v, v_length, static_cast<size_t>(v_row_stride), static_cast<size_t>(v_pixel_stride),
+        width, height, raw.get(), kRawCapacity, &raw_count,
+        dimensions, 4, &dimensions_count);
+    if (infer_status != 0 || raw_count == 0 || raw_count > kRawCapacity ||
+        dimensions_count < 1 || dimensions_count > 4) {
         return emptyResult(env);
     }
+
+    const size_t channels = static_cast<size_t>(class_count) + 4u;
+    if (raw_count % channels != 0) return emptyResult(env);
+    const size_t anchors = raw_count / channels;
+    if (anchors == 0 || anchors > 100000) return emptyResult(env);
+
+    const size_t decoded_capacity = kMaxDecodedBoxes * kBoxStride;
+    std::unique_ptr<float[]> decoded(new (std::nothrow) float[decoded_capacity]);
+    if (!decoded) return emptyResult(env);
+    size_t box_count = 0;
+    const int decode_status = zig_yoloe_decode(
+        raw.get(), raw_count, static_cast<size_t>(class_count), anchors,
+        static_cast<size_t>(input_size), static_cast<size_t>(input_size),
+        static_cast<size_t>(width), static_cast<size_t>(height),
+        confidence_threshold, iou_threshold,
+        decoded.get(), decoded_capacity, &box_count);
+    if (decode_status != 0 || box_count > kMaxDecodedBoxes) return emptyResult(env);
+
+    const size_t value_count = box_count * kBoxStride;
+    if (value_count > static_cast<size_t>(std::numeric_limits<jsize>::max())) {
+        return emptyResult(env);
+    }
+    jfloatArray result = env->NewFloatArray(static_cast<jsize>(value_count));
+    if (!result || value_count == 0) return result;
+    env->SetFloatArrayRegion(result, 0, static_cast<jsize>(value_count), decoded.get());
+    if (env->ExceptionCheck()) return nullptr;
+    return result;
 }
