@@ -25,6 +25,8 @@ The bundle contains `model.ncnn.param`, `model.ncnn.bin`, and `manifest.json`. T
 
 ## Camera frame and JNI path
 
+The archived face/barcode Zig runtime is patched at build time for Zig 0.13 and the Android NDK ABI include path. Its SQLite usage imports a narrow `sqlite3_zig.h` C declaration shim instead of all of `sqlite3.h`: this avoids Zig 0.13 translate-c rejecting SQLite's `SQLITE_TRANSIENT` function-pointer sentinel. The actual `sqlite3.c` implementation remains the official amalgamation and is compiled into the app library; the shim only declares the subset of functions used by `face_db.zig` and preserves the pointer-sized sentinel at the Android ABI boundary.
+
 The archived app already uses CameraX `ImageAnalysis.OUTPUT_IMAGE_FORMAT_YUV_420_888`. `android/YoloeNcnn.kt` accepts an `ImageProxy`, slices the plane buffers without copying them into Kotlin byte arrays, and calls JNI in `native/yoloe_jni.cpp`. JNI forwards the Y/U/V pointers, lengths, row strides and pixel strides to the Zig C ABI. Zig converts the planes into packed RGB888, then NCNN runs the detector.
 
 The app overlay script adds a fourth scan mode, **ID CARD**, and routes camera frames through the YOLOE detector. The current UI shows the top detected class labels and confidence in the mode control; box coordinates are returned normalized for the next overlay/cropping milestone. Camera lifecycle and preview remain managed by the existing CameraX/Kotlin app at present; this is not yet a pure-NDK camera lifecycle.
