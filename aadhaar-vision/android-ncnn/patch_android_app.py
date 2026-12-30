@@ -8,6 +8,8 @@ from pathlib import Path
 MAIN = Path("app/src/main/java/com/example/zigface/MainActivity.kt")
 KOTLIN_SOURCE = Path(__file__).resolve().parent / "android/YoloeNcnn.kt"
 KOTLIN_TARGET = Path("app/src/main/java/com/example/zigface/YoloeNcnn.kt")
+PROMPT_TABS_SOURCE = Path(__file__).resolve().parent / "android/YoloePromptTabs.kt"
+PROMPT_TABS_TARGET = Path("app/src/main/java/com/example/zigface/YoloePromptTabs.kt")
 LEGACY_BUILD = Path("zig/build.zig")
 LEGACY_TRACKER = Path("zig/src/face_tracker.zig")
 LEGACY_FACE_DB = Path("zig/src/face_db.zig")
@@ -234,6 +236,8 @@ def patch_android_app() -> None:
         raise SystemExit(f"Archived Android app source missing: {MAIN}")
     if not KOTLIN_SOURCE.is_file():
         raise SystemExit(f"YOLOE Kotlin adapter missing: {KOTLIN_SOURCE}")
+    if not PROMPT_TABS_SOURCE.is_file():
+        raise SystemExit(f"YOLOE prompt tabs source missing: {PROMPT_TABS_SOURCE}")
 
     text = MAIN.read_text(encoding="utf-8")
     if "ScanMode.CARD" not in text or not KOTLIN_TARGET.is_file():
@@ -318,11 +322,29 @@ def patch_android_app() -> None:
                                 }"""
     if "faceOverlay.updateCardResults(boxes, w, h, rot)" not in main_source:
         main_source = replace_once(main_source, status_anchor, status_next, "card result overlay call")
+    if "YoloePromptTabs.install(" not in main_source:
+        tabs_anchor = "        previewView.scaleType = PreviewView.ScaleType.FILL_CENTER"
+        tabs_injection = tabs_anchor + """
+        YoloePromptTabs.install(
+            this,
+            findViewById(android.R.id.content),
+            { yoloeDetector },
+            onTrainingSelected = {
+                mode = ScanMode.ALL
+            },
+            onTestingSelected = {
+                mode = ScanMode.CARD
+                modeBtn.text = "ID CARD"
+            }
+        )"""
+        main_source = replace_once(main_source, tabs_anchor, tabs_injection, "training/testing prompt tabs")
     MAIN.write_text(main_source, encoding="utf-8")
     patch_legacy_overlay()
 
     KOTLIN_TARGET.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(KOTLIN_SOURCE, KOTLIN_TARGET)
+    PROMPT_TABS_TARGET.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(PROMPT_TABS_SOURCE, PROMPT_TABS_TARGET)
     patch_legacy_zig_sources()
 
 
