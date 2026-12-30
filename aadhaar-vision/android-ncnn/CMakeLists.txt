@@ -10,7 +10,10 @@ endif()
 if(NOT EXISTS "${NCNN_DIR}/ncnnConfig.cmake")
   message(FATAL_ERROR "NCNN_DIR does not contain ncnnConfig.cmake: ${NCNN_DIR}")
 endif()
-find_package(ncnn CONFIG REQUIRED PATHS "${NCNN_DIR}" NO_DEFAULT_PATH)
+# find_package() uses the package-specific lowercase variable name even though
+# this project exposes the cache option as NCNN_DIR for readability.
+set(ncnn_DIR "${NCNN_DIR}")
+find_package(ncnn CONFIG REQUIRED PATHS "${ncnn_DIR}" NO_DEFAULT_PATH)
 find_program(ZIG_EXECUTABLE NAMES zig REQUIRED)
 
 if(DEFINED CMAKE_ANDROID_NDK AND NOT CMAKE_ANDROID_NDK STREQUAL "")
