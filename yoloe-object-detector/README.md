@@ -1,28 +1,35 @@
-# YOLOE Standalone Object Detector (Android)
+# YOLOE Standalone Object Detector + PaddleOCR (Android)
 
-This directory is an independent Android application. It does **not** extract, link, package, or call the existing ZigFace face-recognition or barcode/QR scanner app.
+This is a separate ARM64 Android app. It does not integrate with or package the previous ZigFace face-recognition or barcode/QR scanner.
 
-## App separation
+## Detection and OCR flow
 
-- Separate Gradle root: `yoloe-object-detector/`
-- Separate Android application ID: `com.example.yoloe.objectdetector`
-- Separate CameraX activity and native library: `libyoloe_ncnn.so`
-- YOLOE + NCNN inference and Zig decoder only
-- No face models, face database, barcode decoder, SQLite, or TensorFlow Lite dependencies
+1. CameraX supplies a live frame to the YOLOE/NCNN detector.
+2. The app draws the detected object / ID-card bounding boxes.
+3. Tap **Capture detected object & extract text**. The app captures one camera frame, crops the highest-confidence detected region (preferring labels containing card, Aadhaar/Aadhar, or identity), and rotates it to match the camera orientation. If no YOLOE box is present, OCR falls back to the full frame.
+4. PaddleOCR runs locally on the crop using PP-OCRv6 tiny ONNX text-detection and text-recognition models.
+5. Detected text lines appear in an editable text box. Tap **Copy extracted text** to copy them to the clipboard and paste them into another app or form.
 
-## Tabs
+OCR is on-device and does not upload captured images. Live YOLOE analysis continues separately; OCR runs only after the capture button is pressed, avoiding OCR work on every video frame.
 
-- **Training:** save text prompt profiles and visual reference images locally.
-- **Testing:** open the live camera and display YOLOE labels, confidence and bounding boxes.
+## Model and runtime
 
-The current NCNN export uses a static prompt profile: text labels must already be embedded in the bundled model. Saving a new text prompt does not train weights on-device. Visual reference images are stored locally; visual-embedding matching is not implemented in this build.
+- YOLOE object detector: NCNN + Zig runtime.
+- OCR: PaddleOCR Android SDK + ONNX Runtime Android 1.21.1 + OpenCV 4.5.3.
+- OCR models: PP-OCRv6 tiny text detection and recognition ONNX.
+- Supported ABI: arm64-v8a.
+- Minimum Android API: 26 (Android 8.0). Android 12 devices are supported by the minimum API requirement.
+
+The GitHub Actions workflow downloads the PaddleOCR Android SDK source and tiny OCR model assets during the build. The model files are not checked into Git. The SDK is integrated as a separate Gradle library module at `paddle-ocr-sdk/`.
 
 ## Build
 
-GitHub Actions workflow: `.github/workflows/yoloe-standalone-apk.yml`.
+Run the **Build YOLOE Standalone Android APK** workflow on branch `feature/yoloe-standalone-object-detector`. It downloads the YOLOE model artifact, PaddleOCR SDK source and PP-OCRv6 tiny model files, builds NCNN and the Zig native runtime, then assembles and verifies the APK.
 
-It downloads the validated YOLOE Aadhaar NCNN model artifact, builds NCNN for Android arm64, compiles the Zig decoder/runtime, links the standalone CameraX app, and uploads an ARM64 debug APK. It does not build or package any face/barcode code.
+## Separation
 
-## Verification still required
+The standalone APK includes only the YOLOE detector and OCR dependencies. It does not package face recognition, barcode/QR scanning, the previous app's SQLite store, or TensorFlow Lite.
 
-The CI build verifies compilation and APK contents. Camera preview, inference quality, latency and overlay alignment must still be tested on a physical Android device.
+## Device verification
+
+CI checks compilation, model assets and native libraries. Camera-crop alignment, OCR accuracy on real ID cards, device latency and clipboard paste behavior still require validation on a physical phone. OCR output should be reviewed before using it in an official form.
