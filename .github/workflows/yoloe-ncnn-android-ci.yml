@@ -47,7 +47,18 @@ jobs:
               adapter = root / "app/src/main/java/com/example/zigface/YoloeNcnn.kt"
               assert "ScanMode.CARD" in main
               assert "detector?.detect(imageProxy)" in main
+              assert "faceOverlay.updateCardResults(boxes, w, h, rot)" in main
+              assert "PreviewView.ScaleType.FILL_CENTER" in main
               assert adapter.is_file() and adapter.stat().st_size > 0
+              overlay = (root / "app/src/main/java/com/example/zigface/FaceOverlayView.kt").read_text()
+              assert "fun updateCardResults(" in overlay
+              assert "mapCardRect(" in overlay
+              assert "cardBoxPaint" in overlay
+              assert "cardRotationDegrees" in overlay
+              # The app overlay patch must be safe to rerun without duplicating code.
+              subprocess.run([sys.executable, str(script)], cwd=root, check=True)
+              main = (root / "app/src/main/java/com/example/zigface/MainActivity.kt").read_text()
+              assert main.count("faceOverlay.updateCardResults(boxes, w, h, rot)") == 1
               tracker = (root / "zig/src/face_tracker.zig").read_text()
               face_db = (root / "zig/src/face_db.zig").read_text()
               build = (root / "zig/build.zig").read_text()
