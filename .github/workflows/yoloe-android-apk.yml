@@ -265,7 +265,8 @@ jobs:
           test -s "$RUNNER_TEMP/yoloe-build/libyoloe_ncnn.so"
           cp "$RUNNER_TEMP/yoloe-build/libyoloe_ncnn.so" app/src/main/jniLibs/arm64-v8a/
           # Package NCNN as a shared dependency only when the selected build emits one.
-          find "$RUNNER_TEMP/ncnn-install" -type f -name 'libncnn.so' -exec cp {} app/src/main/jniLibs/arm64-v8a/ \\;
+          NCNN_SHARED="$(find "$RUNNER_TEMP/ncnn-install" -type f -name 'libncnn.so' -print -quit)"
+          if [[ -n "$NCNN_SHARED" ]]; then cp "$NCNN_SHARED" app/src/main/jniLibs/arm64-v8a/; fi
 
       - name: Build offline ARM64 debug APK
         run: gradle --no-daemon --stacktrace assembleDebug -PskipZigBuild=true
