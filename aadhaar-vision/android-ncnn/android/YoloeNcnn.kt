@@ -71,11 +71,11 @@ class YoloeNcnn(private val context: Context) : AutoCloseable {
             val modelFiles = listOf("model.ncnn.param", "model.ncnn.bin", "manifest.json")
             for (name in modelFiles) {
                 val destination = File(modelDirectory, name)
-                if (!destination.isFile || destination.length() == 0L) {
-                    val assetName = "$ASSET_DIRECTORY/$name"
-                    context.assets.open(assetName).use { input ->
-                        destination.outputStream().use { output -> input.copyTo(output) }
-                    }
+                // Refresh the private model cache from APK assets on each initialization.
+                // This prevents an app update from silently continuing to use a stale model.
+                val assetName = "$ASSET_DIRECTORY/$name"
+                context.assets.open(assetName).use { input ->
+                    destination.outputStream().use { output -> input.copyTo(output) }
                 }
                 if (!destination.isFile || destination.length() == 0L) {
                     Log.e(TAG, "Missing or empty model file: $name")
