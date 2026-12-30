@@ -22,6 +22,8 @@ OCR is on-device and does not upload captured images. Live YOLOE analysis contin
 
 The GitHub Actions workflow downloads the PaddleOCR Android SDK source and tiny OCR model assets during the build. The model files are not checked into Git. The SDK is integrated as a separate Gradle library module at `paddle-ocr-sdk/`.
 
+**Language scope:** PP-OCRv6 tiny currently supports English and its published Latin-script language set. Its recognition dictionary does not cover Hindi/Devanagari or Gujarati. Hindi or Gujarati ID-card text may therefore be missed or misread; add a script-specific recognition model before relying on those fields.
+
 ## Build
 
 Run the **Build YOLOE Standalone Android APK** workflow on branch `feature/yoloe-standalone-object-detector`. It downloads the YOLOE model artifact, PaddleOCR SDK source and PP-OCRv6 tiny model files, builds NCNN and the Zig native runtime, then assembles and verifies the APK.
