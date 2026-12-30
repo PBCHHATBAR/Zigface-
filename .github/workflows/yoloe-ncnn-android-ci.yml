@@ -11,10 +11,8 @@ on:
       - "aadhaar-vision/android-ncnn/**"
       - "aadhaar-vision/zig/vision_pipeline.zig"
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
   python-zig:
     runs-on: ubuntu-latest
@@ -31,13 +29,16 @@ jobs:
       - name: Existing Zig pipeline tests
         run: zig test aadhaar-vision/zig/vision_pipeline.zig
       - name: Zig FFI module compile and tests
-        run: zig test aadhaar-vision/android-ncnn/zig/yoloe_runtime.zig
-
+        run: zig test --dep vision_pipeline -Mroot=aadhaar-vision/android-ncnn/zig/yoloe_runtime.zig -Mvision_pipeline=aadhaar-vision/zig/vision_pipeline.zig
   android-native:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+      - name: Install Android NDK
+        run: sdkmanager "ndk;27.2.12479018"
       - name: Build NCNN for Android arm64
         run: |
           git clone --depth 1 https://github.com/Tencent/ncnn.git "$RUNNER_TEMP/ncnn"
@@ -48,7 +49,7 @@ jobs:
             -DNCNN_BUILD_BENCHMARK=OFF -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/ncnn-install"
           cmake --build "$RUNNER_TEMP/ncnn-build" --config Release --parallel 2
           cmake --install "$RUNNER_TEMP/ncnn-build"
-      - name: Compile ZigFace YOLOE JNI bridge
+      - name: Compile ZigFace YOLOE native bridge
         run: |
           cmake -S aadhaar-vision/android-ncnn -B "$RUNNER_TEMP/yoloe-build" \
             -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
