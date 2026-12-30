@@ -79,9 +79,12 @@ class MainActivity : ComponentActivity() {
                 .build()
             analysis.setAnalyzer(cameraExecutor) { frame ->
                 try {
+                    val frameWidth = frame.width
+                    val frameHeight = frame.height
+                    val frameRotation = frame.imageInfo.rotationDegrees
                     val results = detector?.detect(frame).orEmpty()
                     overlay.post {
-                        overlay.setFrameGeometry(frame.width, frame.height, frame.imageInfo.rotationDegrees)
+                        overlay.setFrameGeometry(frameWidth, frameHeight, frameRotation)
                         overlay.setDetections(results)
                         overlay.setStatus(if (results.isEmpty()) "Searching…" else "${results.size} object(s)")
                     }
