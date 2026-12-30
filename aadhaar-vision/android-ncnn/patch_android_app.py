@@ -10,6 +10,8 @@ KOTLIN_SOURCE = Path(__file__).resolve().parent / "android/YoloeNcnn.kt"
 KOTLIN_TARGET = Path("app/src/main/java/com/example/zigface/YoloeNcnn.kt")
 LEGACY_BUILD = Path("zig/build.zig")
 LEGACY_TRACKER = Path("zig/src/face_tracker.zig")
+LEGACY_FACE_DB = Path("zig/src/face_db.zig")
+SQLITE_COMPAT_HEADER = Path("zig/src/sqlite3_zig.h")
 
 
 def replace_once(source: str, old: str, new: str, label: str) -> str:
@@ -20,7 +22,14 @@ def replace_once(source: str, old: str, new: str, label: str) -> str:
 
 
 def patch_legacy_zig_sources() -> None:
-    """Patch Zig 0.13 diagnostics and the NDK's ABI-specific asm headers."""
+    """Patch Zig 0.13, NDK ABI headers and SQLite's transient destructor sentinel."""
+    SQLITE_COMPAT_HEADER.parent.mkdir(parents=True, exist_ok=True)
+    SQLITE_COMPAT_HEADER.write_text("#ifndef ZIGFACE_SQLITE3_ZIG_H\n#define ZIGFACE_SQLITE3_ZIG_H\n#include <stdint.h>\ntypedef struct sqlite3 sqlite3;\ntypedef struct sqlite3_stmt sqlite3_stmt;\n/* Opaque pointer avoids Zig 0.13 translate-c rejecting SQLite's -1\n   SQLITE_TRANSIENT function-pointer sentinel. Android uses the same pointer\n   argument register; SQLite checks this sentinel before calling a destructor. */\ntypedef void *sqlite3_destructor_type;\n#define SQLITE_TRANSIENT ((sqlite3_destructor_type)(intptr_t)-1)\n#define SQLITE_OK 0\n#define SQLITE_ROW 100\n#define SQLITE_DONE 101\nint sqlite3_open(const char *filename, sqlite3 **ppDb);\nint sqlite3_close(sqlite3 *db);\nint sqlite3_exec(sqlite3 *db, const char *sql, void *callback, void *arg, char **errmsg);\nint sqlite3_prepare_v2(sqlite3 *db, const char *sql, int nByte, sqlite3_stmt **ppStmt, const char **pzTail);\nint sqlite3_finalize(sqlite3_stmt *pStmt);\nint sqlite3_step(sqlite3_stmt *pStmt);\nlong long sqlite3_column_int64(sqlite3_stmt *pStmt, int iCol);\nconst unsigned char *sqlite3_column_text(sqlite3_stmt *pStmt, int iCol);\nint sqlite3_column_bytes(sqlite3_stmt *pStmt, int iCol);\nint sqlite3_bind_int(sqlite3_stmt *pStmt, int i, int value);\nconst void *sqlite3_column_blob(sqlite3_stmt *pStmt, int iCol);\nint sqlite3_bind_text(sqlite3_stmt *pStmt, int i, const char *value, int n, sqlite3_destructor_type destructor);\nint sqlite3_bind_int64(sqlite3_stmt *pStmt, int i, long long value);\nint sqlite3_column_int(sqlite3_stmt *pStmt, int iCol);\nint sqlite3_bind_blob(sqlite3_stmt *pStmt, int i, const void *value, int n, sqlite3_destructor_type destructor);\n#endif\n", encoding="utf-8")
+    if LEGACY_FACE_DB.is_file():
+        source = LEGACY_FACE_DB.read_text(encoding="utf-8")
+        source = replace_once(source, '@cInclude("sqlite3.h");', '@cInclude("sqlite3_zig.h");', "SQLite compatibility header")
+        LEGACY_FACE_DB.write_text(source, encoding="utf-8")
+
     if LEGACY_TRACKER.is_file():
         source = LEGACY_TRACKER.read_text(encoding="utf-8")
         old = "        var t = &self.tracks[slot];"
@@ -33,6 +42,10 @@ def patch_legacy_zig_sources() -> None:
 
     if LEGACY_BUILD.is_file():
         source = LEGACY_BUILD.read_text(encoding="utf-8")
+        include_anchor = '    lib.addIncludePath(.{ .cwd_relative = tflite_inc });'
+        include_line = '    lib.addIncludePath(.{ .cwd_relative = tflite_inc });\n    lib.addIncludePath(.{ .cwd_relative = "src" });'
+        if 'lib.addIncludePath(.{ .cwd_relative = "src" });' not in source:
+            source = replace_once(source, include_anchor, include_line, "SQLite compatibility include path")
         marker = "    const ndk_arch_include = b.fmt("
         if marker not in source:
             anchor = '    lib.addIncludePath(.{ .cwd_relative = ndk_sysroot });'
