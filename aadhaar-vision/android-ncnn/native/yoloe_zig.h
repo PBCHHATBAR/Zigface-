@@ -1,0 +1,29 @@
+#pragma once
+#include <cstddef>
+#include <cstdint>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Zig-owned native detector. Model directory must contain model.ncnn.param/bin.
+void* zig_yoloe_create(const char* model_dir, int use_vulkan, int threads);
+void zig_yoloe_destroy(void* detector);
+
+// Output dimensions are [rank, width, height, channels], with dims_count
+// indicating the valid prefix length. RGB input must be packed RGB888.
+int zig_yoloe_infer_rgb(void* detector, const uint8_t* rgb_data, size_t rgb_bytes,
+    int width, int height, float* output, size_t output_capacity, size_t* output_count,
+    int* output_dims, int dims_capacity, int* dims_count);
+
+// Native Android YUV_420_888 planes; each plane may have independent row/pixel strides.
+int zig_yoloe_infer_yuv420(void* detector,
+    const uint8_t* y_data, size_t y_len, size_t y_row_stride, size_t y_pixel_stride,
+    const uint8_t* u_data, size_t u_len, size_t u_row_stride, size_t u_pixel_stride,
+    const uint8_t* v_data, size_t v_len, size_t v_row_stride, size_t v_pixel_stride,
+    int width, int height, float* output, size_t output_capacity, size_t* output_count,
+    int* output_dims, int dims_capacity, int* dims_count);
+
+#ifdef __cplusplus
+}
+#endif
