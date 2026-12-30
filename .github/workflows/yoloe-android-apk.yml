@@ -126,6 +126,14 @@ jobs:
           cp build/yoloe-aadhaar-ncnn/model.ncnn.bin app/src/main/assets/yoloe/
           cp build/yoloe-aadhaar-ncnn/manifest.json app/src/main/assets/yoloe/
 
+      - name: Upload exported YOLOE NCNN bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: YOLOE-${{ inputs.profile || 'aadhaar' }}-NCNN-model
+          path: build/yoloe-aadhaar-ncnn/
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Download SQLite amalgamation
         shell: bash
         run: |
