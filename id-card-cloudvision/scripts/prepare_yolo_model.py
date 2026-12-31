@@ -49,7 +49,6 @@ def main() -> None:
             or "document" in compact
             or "identity" in compact
             or "idcard" in compact
-            or "id" in words
         ):
             card_class_ids.append(index)
 
