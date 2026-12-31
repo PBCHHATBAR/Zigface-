@@ -25,11 +25,11 @@ Example deployment, after configuring gcloud and a secret named idcard-ocr-token
 gcloud run deploy zig-aadhaar-vision-gateway \
   --source backend \
   --region asia-south1 \
-  --no-allow-unauthenticated \
+  --allow-unauthenticated \
   --set-secrets IDCARD_OCR_TOKEN=idcard-ocr-token:latest
 ~~~
 
-The gateway uses the attached Cloud Run service identity (Application Default Credentials). Grant that identity the minimum required Cloud Vision permissions. The API ingress is protected by Cloud Run IAM and the app-level bearer token.
+The gateway uses the attached Cloud Run service identity (Application Default Credentials). Grant that identity the minimum required Cloud Vision permissions. This example makes the HTTPS endpoint publicly reachable so a mobile app can call it; requests are gated by the high-entropy app-level bearer token. Use a unique secret, rotate it, monitor usage and set Cloud Run quotas/budget alerts. Do not treat a token embedded in a distributed app as strong user identity authentication.
 
 The gateway does not persist image content and sets no-store response headers. Google Cloud Vision is an external processor; review the applicable Google Cloud terms, retention settings, regional requirements and your organisation's consent process before scanning Aadhaar.
 
