@@ -84,31 +84,41 @@ fn findPan(input: []const u8) ?[]const u8 {
 }
 
 fn findAadhaar(input: []const u8, out: *Fixed) void {
-    var digits: [12]u8 = undefined;
-    var count: usize = 0;
-    var active = false;
+    var start: usize = 0;
+    while (start < input.len) {
+        if (!isDigit(input[start])) {
+            start += 1;
+            continue;
+        }
 
-    for (input) |ch| {
-        if (isDigit(ch)) {
-            if (!active and count > 0) count = 0;
-            active = true;
-            if (count < digits.len) {
+        var digits: [12]u8 = undefined;
+        var count: usize = 0;
+        var cursor = start;
+        var separator_count: usize = 0;
+        while (cursor < input.len) {
+            const ch = input[cursor];
+            if (isDigit(ch)) {
+                if (count == digits.len) break;
                 digits[count] = ch;
                 count += 1;
+                separator_count = 0;
+                cursor += 1;
+            } else if (count > 0 and separator_count < 2 and
+                (ch == ' ' or ch == '-' or ch == 9))
+            {
+                separator_count += 1;
+                cursor += 1;
             } else {
-                count = 0;
-                active = false;
+                break;
             }
-            if (count == 12) {
-                out.set(&digits);
-                return;
-            }
-        } else if (active and (ch == ' ' or ch == '-' or ch == '\t')) {
-            continue;
-        } else {
-            count = 0;
-            active = false;
         }
+
+        // Exact 12-digit boundary: do not truncate a longer phone/reference number.
+        if (count == digits.len and (cursor == input.len or !isDigit(input[cursor]))) {
+            out.set(&digits);
+            return;
+        }
+        start = if (cursor > start) cursor else start + 1;
     }
 }
 
@@ -399,4 +409,16 @@ test "Aadhaar number is extracted" {
     try std.testing.expectEqualStrings("AADHAAR", fields.document_type);
     try std.testing.expectEqualStrings("123456789012", fields.id_number.slice());
     try std.testing.expectEqualStrings("RAVI PATEL", fields.full_name.slice());
+}
+
+test "Aadhaar is identified without heading when exactly twelve digits are present" {
+    const fields = parseText("123456789012");
+    try std.testing.expectEqualStrings("AADHAAR", fields.document_type);
+    try std.testing.expectEqualStrings("123456789012", fields.id_number.slice());
+}
+
+test "longer number is not truncated to an Aadhaar number" {
+    const fields = parseText("1234567890123");
+    try std.testing.expectEqualStrings("UNKNOWN", fields.document_type);
+    try std.testing.expectEqualStrings("", fields.id_number.slice());
 }
