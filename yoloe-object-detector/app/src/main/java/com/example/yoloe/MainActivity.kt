@@ -303,6 +303,12 @@ class MainActivity : ComponentActivity() {
                     analysis
                 )
                 cameraStarted = true
+                ocrButton.isEnabled = paddleOcr != null
+                if (paddleOcr == null) {
+                    ocrStatus.text = "Camera ready • waiting for OCR model initialization"
+                } else {
+                    ocrStatus.text = "Camera ready • offline OCR available"
+                }
             } catch (error: Exception) {
                 overlay.setStatus("Camera start failed: ${error.message ?: "unknown error"}")
             }
