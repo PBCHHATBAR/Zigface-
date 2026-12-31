@@ -32,11 +32,11 @@ Deploy the gateway using backend/README.md. Enter the Cloud Run base URL (withou
 
 ## YOLO nano card detector
 
-CI downloads the pinned weights from the Hugging Face repository MiguelEscamilla/id-card-yolo at commit cc3fe6872897f9904d3298ad43477e9185f9f9d7, verifies the parameter count and ID-card/document class names, exports float32 TFLite at 640 × 640 and packages:
+CI downloads the pinned custom ID-card boundary checkpoint from the Apache-2.0 repository Sakshi-0613/ID_Card_Boundary_Detection at commit 54580c8885a620526a75412748583068680b0e67. The export script checks that the checkpoint has one id_card class and fewer than 5 million parameters, converts it to float32 TFLite at 640 × 640, then validates the input/output tensor shapes before packaging:
 - app/src/main/assets/models/id_card_yolo.tflite
 - app/src/main/assets/models/card_labels.json
 
-The detector uses a letterbox resize, XNNPACK CPU inference, card-class filtering and a confidence/box-size sanity check. A detected boundary is cropped before OCR. These model weights are a starting point rather than a validated Indian-ID benchmark. The upstream repository labels its license as “other” and credits Ultralytics YOLO; review upstream and Ultralytics licensing before redistribution or commercial use.
+The model repository describes training on MIDV-500-derived ID-card images. The original MIDV-500 dataset is not bundled and has separate usage terms. The detector uses a letterbox resize, XNNPACK CPU inference and card-box sanity checks; OCR receives only the selected bounding-box crop. This is coarse card localization, not a full quadrilateral/perspective correction stage. The model is a useful baseline, not a benchmarked guarantee on Indian Aadhaar/PAN cards; it should be tested against local front/back card photos before production use.
 
 ## Extraction rules and form safety
 
