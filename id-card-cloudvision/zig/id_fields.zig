@@ -353,6 +353,20 @@ fn parseText(input: []const u8) Fields {
             continue;
         }
 
+        // An address-side relation prefix (C/O, S/O, D/O or W/O) starts
+        // the reverse-side address block. Do not treat a following locality
+        // line as the card-holder name when this side has no name label.
+        const relation_address =
+            std.mem.startsWith(u8, line_upper, "C/O") or
+            std.mem.startsWith(u8, line_upper, "S/O") or
+            std.mem.startsWith(u8, line_upper, "D/O") or
+            std.mem.startsWith(u8, line_upper, "W/O");
+        if (relation_address and fields.full_name.empty() and fields.address.empty()) {
+            fields.address.append(line);
+            pending_address = true;
+            continue;
+        }
+
         if (has(line_upper, "ADDRESS")) {
             const tail = labelTail(line, line_upper, "ADDRESS");
             if (tail.len > 0) fields.address.append(tail);
