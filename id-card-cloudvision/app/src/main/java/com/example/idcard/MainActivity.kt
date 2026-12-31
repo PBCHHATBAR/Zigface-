@@ -2,6 +2,7 @@ package com.example.idcard
 
 import android.Manifest
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -41,7 +42,6 @@ import java.util.concurrent.Executors
 class MainActivity : ComponentActivity() {
     companion object {
         init { System.loadLibrary("idfields") }
-        private const val CAMERA_PERMISSION_REQUEST = 410
         private const val MAX_OCR_DIMENSION = 2500
     }
 
@@ -58,6 +58,15 @@ class MainActivity : ComponentActivity() {
     private var devanagariRecognizer: TextRecognizer? = null
     private var tesseract: TessBaseAPI? = null
 
+    private val cameraPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                startCamera()
+            } else if (::statusText.isInitialized) {
+                statusText.text = "Camera permission is required to scan an ID card."
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = 0xFF101827.toInt()
@@ -68,10 +77,10 @@ class MainActivity : ComponentActivity() {
         devanagariRecognizer = TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
 
         buildScreen()
-        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
         } else {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_PERMISSION_REQUEST)
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -298,11 +307,24 @@ class MainActivity : ComponentActivity() {
     private fun recognizeWithMlKit(bitmap: Bitmap): String {
         val input = InputImage.fromBitmap(bitmap, 0)
         val latin = latinRecognizer?.let { Tasks.await(it.process(input)).text }.orEmpty()
-        val devanagari = try {
-            devanagariRecognizer?.let { Tasks.await(it.process(input)).text }.orEmpty()
-        } catch (_: Exception) {
+
+        // Run the more expensive Devanagari model only when the Latin pass
+        // has not isolated the key fields. This keeps English/PAN scans fast.
+        val firstPass = IdFieldExtractor.extract(latin, parseNativeFields(latin))
+        val needsDevanagari = firstPass.fullName.isBlank() ||
+            firstPass.idNumber.isBlank() ||
+            (firstPass.documentType != "PAN" && firstPass.gender.isBlank())
+
+        val devanagari = if (needsDevanagari) {
+            try {
+                devanagariRecognizer?.let { Tasks.await(it.process(input)).text }.orEmpty()
+            } catch (_: Exception) {
+                ""
+            }
+        } else {
             ""
         }
+
         return listOf(latin, devanagari)
             .filter { it.isNotBlank() }
             .distinct()
@@ -414,21 +436,6 @@ class MainActivity : ComponentActivity() {
 
     private fun setField(key: String, value: String) {
         if (value.isNotBlank() && value != "null") inputs[key]?.setText(value)
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == CAMERA_PERMISSION_REQUEST &&
-            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        ) {
-            startCamera()
-        } else if (requestCode == CAMERA_PERMISSION_REQUEST) {
-            statusText.text = "Camera permission is required to scan an ID card."
-        }
     }
 
     override fun onDestroy() {
