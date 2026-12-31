@@ -1,7 +1,7 @@
 package com.example.idcard
 
 import android.Manifest
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -32,13 +32,13 @@ import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import cz.adaptech.tesseract4android.TessBaseAPI
+import com.googlecode.tesseract.android.TessBaseAPI
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     companion object {
         init { System.loadLibrary("idfields") }
         private const val CAMERA_PERMISSION_REQUEST = 410
@@ -187,7 +187,7 @@ class MainActivity : Activity() {
                     InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                     InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             } else {
-                singleLine = true
+                setSingleLine(true)
             }
             parent.addView(this, LinearLayout.LayoutParams(-1, if (multiline) dp(104) else dp(48)).apply {
                 topMargin = dp(4)
