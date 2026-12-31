@@ -115,7 +115,7 @@ fn parseDateAfterLabel(input: []const u8, out: *Fixed) bool {
         if (month < 1 or month > 12 or day < 1 or year < 1900 or year > 2100) continue;
         const leap = (year % 4 == 0 and year % 100 != 0) or year % 400 == 0;
         const days = [_]u32{ 31, if (leap) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-        if (day > days[month - 1]) continue;
+        if (day > days[@intCast(month - 1)]) continue;
         out.set(input[i .. i + 10]);
         return true;
     }
@@ -131,7 +131,7 @@ fn getName(input: []const u8, out: *Fixed) void {
         var upper_buf: [512]u8 = undefined;
         const n = upperAscii(line, &upper_buf);
         const u = upper_buf[0..n];
-        if (has(u, "NAME")) {
+        if (has(u, "NAME") or has(line, "નામ") or has(line, "नाम")) {
             if (std.mem.indexOfScalar(u8, line, ':')) |pos| {
                 const tail = std.mem.trim(u8, line[pos + 1 ..], " \t-:");
                 if (tail.len >= 3 and tail.len <= 80) out.set(tail);
