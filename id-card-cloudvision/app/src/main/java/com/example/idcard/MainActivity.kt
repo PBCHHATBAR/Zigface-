@@ -13,7 +13,6 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -25,10 +24,16 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.exifinterface.media.ExifInterface
 import androidx.core.content.ContextCompat
+import androidx.exifinterface.media.ExifInterface
+import com.google.android.gms.tasks.Tasks
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import cz.adaptech.tesseract4android.TessBaseAPI
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -37,24 +42,31 @@ class MainActivity : Activity() {
     companion object {
         init { System.loadLibrary("idfields") }
         private const val CAMERA_PERMISSION_REQUEST = 410
+        private const val MAX_OCR_DIMENSION = 2500
     }
 
     private external fun parseOcrText(text: String): String
+
     private lateinit var previewView: PreviewView
-    private lateinit var endpointInput: EditText
-    private lateinit var tokenInput: EditText
-    private lateinit var consent: CheckBox
     private lateinit var statusText: TextView
     private lateinit var captureButton: Button
     private lateinit var ocrText: TextView
     private val inputs = linkedMapOf<String, EditText>()
     private var imageCapture: ImageCapture? = null
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private var latinRecognizer: TextRecognizer? = null
+    private var devanagariRecognizer: TextRecognizer? = null
+    private var tesseract: TessBaseAPI? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = 0xFF101827.toInt()
         window.navigationBarColor = 0xFF101827.toInt()
+
+        // Bundled ML Kit recognizers are ready offline; Tesseract is initialized lazily.
+        latinRecognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        devanagariRecognizer = TextRecognition.getClient(DevanagariTextRecognizerOptions.Builder().build())
+
         buildScreen()
         if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera()
@@ -75,45 +87,45 @@ class MainActivity : Activity() {
         scroll.addView(column)
         setContentView(scroll)
 
-        addText(column, "Zig ID Cloud", 25f, 0xFF142033.toInt(), true)
-        addText(column, "Capture an identity card and extract its details into editable fields.", 13f, 0xFF64748B.toInt(), false, 8)
+        addText(column, "Zig ID Offline", 25f, 0xFF142033.toInt(), true)
+        addText(
+            column,
+            "On-device identity-card OCR using ML Kit and Gujarati Tesseract. Images are not uploaded.",
+            13f,
+            0xFF64748B.toInt(),
+            false,
+            8
+        )
 
         val cameraFrame = FrameLayout(this).apply { setBackgroundColor(0xFF0F172A.toInt()) }
         previewView = PreviewView(this).apply {
             scaleType = PreviewView.ScaleType.FILL_CENTER
-            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+            implementationMode = PreviewView.ImplementationMode.PERFORMANCE
         }
         cameraFrame.addView(previewView, FrameLayout.LayoutParams(-1, -1))
         cameraFrame.addView(CardGuideView(this), FrameLayout.LayoutParams(-1, -1))
         column.addView(cameraFrame, LinearLayout.LayoutParams(-1, dp(235)).apply { topMargin = dp(16) })
 
-        addText(column, "SERVICE CONNECTION", 11f, 0xFF64748B.toInt(), true, 18)
-        endpointInput = addInput(column, "Cloud Run HTTPS endpoint", "https://your-service-xxxxx.run.app")
-        tokenInput = addInput(column, "Access token", "Paste the service token")
-        tokenInput.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-
-        consent = CheckBox(this).apply {
-            text = "I agree to send this card image to the configured Cloud Vision service for text extraction."
-            textSize = 12f
-            setTextColor(0xFF475569.toInt())
-            buttonTintList = android.content.res.ColorStateList.valueOf(0xFF2563EB.toInt())
-            setPadding(0, dp(4), 0, dp(4))
-        }
-        column.addView(consent)
-
         captureButton = Button(this).apply {
-            text = "Capture and extract"
+            text = "Capture and scan offline"
             isAllCaps = false
             textSize = 15f
             setTextColor(0xFFFFFFFF.toInt())
             backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF2563EB.toInt())
             setOnClickListener { captureAndExtract() }
         }
-        column.addView(captureButton, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(8) })
+        column.addView(captureButton, LinearLayout.LayoutParams(-1, dp(52)).apply { topMargin = dp(12) })
 
-        statusText = addText(column, "Camera starting…", 12f, 0xFF475569.toInt(), false, 10)
+        statusText = addText(column, "Starting camera…", 12f, 0xFF475569.toInt(), false, 10)
         addText(column, "REVIEW EXTRACTED DETAILS", 11f, 0xFF64748B.toInt(), true, 22)
-        addText(column, "These fields are suggestions. Check every value against the physical card before using it.", 12f, 0xFF64748B.toInt(), false, 4)
+        addText(
+            column,
+            "Fields are suggestions. Check every value against the physical card before using it.",
+            12f,
+            0xFF64748B.toInt(),
+            false,
+            4
+        )
 
         inputs["documentType"] = addInput(column, "Document type", "Aadhaar / PAN / Voter ID / Driving licence")
         inputs["fullName"] = addInput(column, "Full name", "Name")
@@ -122,10 +134,9 @@ class MainActivity : Activity() {
         inputs["gender"] = addInput(column, "Gender", "Gender")
         inputs["address"] = addInput(column, "Address", "Address", multiline = true)
 
-        val rawHeader = addText(column, "RECOGNISED TEXT", 11f, 0xFF64748B.toInt(), true, 22)
-        rawHeader.contentDescription = "Raw text returned by Cloud Vision"
+        addText(column, "RECOGNISED TEXT", 11f, 0xFF64748B.toInt(), true, 22)
         ocrText = TextView(this).apply {
-            text = "OCR output will appear here after a successful scan."
+            text = "Offline OCR output will appear here after a scan."
             textSize = 12f
             setTextColor(0xFF334155.toInt())
             setBackgroundColor(0xFFFFFFFF.toInt())
@@ -134,7 +145,14 @@ class MainActivity : Activity() {
         column.addView(ocrText, LinearLayout.LayoutParams(-1, LinearLayout.LayoutParams.WRAP_CONTENT))
     }
 
-    private fun addText(parent: LinearLayout, value: String, size: Float, color: Int, bold: Boolean, topMargin: Int = 0): TextView {
+    private fun addText(
+        parent: LinearLayout,
+        value: String,
+        size: Float,
+        color: Int,
+        bold: Boolean,
+        topMargin: Int = 0
+    ): TextView {
         val view = TextView(this).apply {
             text = value
             textSize = size
@@ -147,7 +165,12 @@ class MainActivity : Activity() {
         return view
     }
 
-    private fun addInput(parent: LinearLayout, label: String, hint: String, multiline: Boolean = false): EditText {
+    private fun addInput(
+        parent: LinearLayout,
+        label: String,
+        hint: String,
+        multiline: Boolean = false
+    ): EditText {
         addText(parent, label, 12f, 0xFF334155.toInt(), true, 10)
         return EditText(this).apply {
             this.hint = hint
@@ -160,7 +183,9 @@ class MainActivity : Activity() {
                 minLines = 3
                 maxLines = 5
                 gravity = Gravity.TOP or Gravity.START
-                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+                inputType = InputType.TYPE_CLASS_TEXT or
+                    InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                    InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
             } else {
                 singleLine = true
             }
@@ -175,11 +200,13 @@ class MainActivity : Activity() {
         providerFuture.addListener({
             try {
                 val provider = providerFuture.get()
-                val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
+                val preview = Preview.Builder().build().also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
                 val capture = ImageCapture.Builder()
                     .setTargetRotation(previewView.display.rotation)
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
-                    .setJpegQuality(88)
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .setJpegQuality(94)
                     .build()
                 imageCapture = capture
                 provider.unbindAll()
@@ -197,43 +224,55 @@ class MainActivity : Activity() {
             statusText.text = "Camera is not ready. Grant camera permission and retry."
             return
         }
-        val endpoint = endpointInput.text.toString().trim().trimEnd('/')
-        val token = tokenInput.text.toString().trim()
-        if (!endpoint.startsWith("https://")) {
-            statusText.text = "Enter your HTTPS Cloud Run endpoint first."
-            return
-        }
-        if (token.isBlank()) {
-            statusText.text = "Enter the service access token."
-            return
-        }
-        if (!consent.isChecked) {
-            statusText.text = "Please approve sending this image to Cloud Vision before scanning."
-            return
-        }
 
         captureButton.isEnabled = false
         statusText.text = "Capturing card…"
-        val photoFile = File(cacheDir, "id-card-capture.jpg")
+        val photoFile = File(cacheDir, "id-card-" + System.nanoTime() + ".jpg")
         val options = ImageCapture.OutputFileOptions.Builder(photoFile).build()
 
         capture.takePicture(options, cameraExecutor, object : ImageCapture.OnImageSavedCallback {
             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                runOnUiThread { statusText.text = "Preparing image…" }
+                var bitmap: Bitmap? = null
                 try {
-                    compressJpeg(photoFile)
-                    runOnUiThread { statusText.text = "Sending image for secure OCR…" }
-                    val response = CloudVisionClient.upload(endpoint, token, photoFile)
-                    val responseJson = JSONObject(response)
-                    val recognised = responseJson.optString("text", "")
-                    if (recognised.isBlank()) {
-                        throw IllegalStateException("Cloud Vision returned no readable text. Try better lighting and focus.")
+                    runOnUiThread { statusText.text = "Running offline ML Kit OCR…" }
+                    bitmap = decodeUprightBitmap(photoFile)
+
+                    val mlKitText = recognizeWithMlKit(bitmap)
+                    val firstPass = IdFieldExtractor.extract(mlKitText, parseNativeFields(mlKitText))
+
+                    // Avoid the heavier Gujarati pass unless key fields are missing.
+                    val needsGujarati = firstPass.fullName.isBlank() ||
+                        firstPass.idNumber.isBlank() ||
+                        (firstPass.documentType != "PAN" && firstPass.gender.isBlank())
+
+                    var gujaratiText = ""
+                    var gujaratiFailure = ""
+                    if (needsGujarati) {
+                        runOnUiThread { statusText.text = "Running Gujarati Tesseract fallback…" }
+                        try {
+                            gujaratiText = recognizeGujarati(bitmap)
+                        } catch (error: Exception) {
+                            gujaratiFailure = error.message ?: "Gujarati OCR unavailable"
+                        }
                     }
-                    val parsed = JSONObject(parseOcrText(recognised))
+
+                    val recognised = listOf(mlKitText, gujaratiText)
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString("\n\n")
+                    val nativeFields = parseNativeFields(recognised)
+                    val fields = IdFieldExtractor.extract(recognised, nativeFields)
+
                     runOnUiThread {
-                        fillForm(parsed)
-                        ocrText.text = recognised
-                        statusText.text = "Text extracted. Review and correct the fields before using them."
+                        fillForm(fields)
+                        ocrText.text = recognised.ifBlank { "No readable text found. Try closer focus and better lighting." }
+                            .take(12000)
+                        statusText.text = when {
+                            recognised.isBlank() -> "No text found. Move closer, hold steady and retry."
+                            gujaratiText.isNotBlank() -> "Offline OCR complete: ML Kit + Gujarati Tesseract. Verify all fields."
+                            gujaratiFailure.isNotBlank() -> "ML Kit complete; Gujarati fallback issue: " + gujaratiFailure
+                            else -> "Offline OCR complete: ML Kit. Verify all fields."
+                        }
                         captureButton.isEnabled = true
                     }
                 } catch (error: Exception) {
@@ -242,6 +281,7 @@ class MainActivity : Activity() {
                         captureButton.isEnabled = true
                     }
                 } finally {
+                    bitmap?.recycle()
                     photoFile.delete()
                 }
             }
@@ -255,54 +295,136 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun compressJpeg(file: File) {
+    private fun recognizeWithMlKit(bitmap: Bitmap): String {
+        val input = InputImage.fromBitmap(bitmap, 0)
+        val latin = latinRecognizer?.let { Tasks.await(it.process(input)).text }.orEmpty()
+        val devanagari = try {
+            devanagariRecognizer?.let { Tasks.await(it.process(input)).text }.orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        return listOf(latin, devanagari)
+            .filter { it.isNotBlank() }
+            .distinct()
+            .joinToString("\n")
+    }
+
+    private fun recognizeGujarati(bitmap: Bitmap): String {
+        val api = tesseract ?: createTesseract().also { tesseract = it }
+        api.setImage(bitmap)
+        return api.getUTF8Text()?.trim().orEmpty()
+    }
+
+    private fun createTesseract(): TessBaseAPI {
+        val base = File(filesDir, "tesseract")
+        val dataDir = File(base, "tessdata")
+        if (!dataDir.exists() && !dataDir.mkdirs()) {
+            throw IllegalStateException("Could not create private OCR data directory.")
+        }
+        val model = File(dataDir, "guj.traineddata")
+        if (!model.exists() || model.length() < 500_000L) {
+            assets.open("tessdata/guj.traineddata").use { input ->
+                model.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        if (model.length() < 500_000L) {
+            throw IllegalStateException("Gujarati OCR model is incomplete. Reinstall the app.")
+        }
+
+        val api = TessBaseAPI()
+        if (!api.init(base.absolutePath, "guj")) {
+            api.recycle()
+            throw IllegalStateException("Could not initialise Gujarati Tesseract.")
+        }
+        return api
+    }
+
+    private fun parseNativeFields(text: String): IdFields {
+        if (text.isBlank()) return IdFields()
+        return try {
+            val json = JSONObject(parseOcrText(text))
+            fun value(key: String): String {
+                val raw = json.optString(key, "")
+                return if (raw == "null") "" else raw
+            }
+            IdFields(
+                documentType = value("documentType").ifBlank { "UNKNOWN" },
+                fullName = value("fullName"),
+                idNumber = value("idNumber"),
+                dateOfBirth = value("dateOfBirth"),
+                gender = value("gender"),
+                address = value("address")
+            )
+        } catch (_: Exception) {
+            IdFields()
+        }
+    }
+
+    private fun decodeUprightBitmap(file: File): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            throw IllegalStateException("Captured image could not be decoded.")
+        }
+
         var sample = 1
-        while (bounds.outWidth / sample > 2400 || bounds.outHeight / sample > 2400) sample *= 2
-        val bitmap = BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.RGB_565
-        }) ?: throw IllegalStateException("Could not decode captured image.")
+        while (bounds.outWidth / sample > MAX_OCR_DIMENSION ||
+            bounds.outHeight / sample > MAX_OCR_DIMENSION
+        ) {
+            sample *= 2
+        }
+
+        val decoded = BitmapFactory.decodeFile(
+            file.absolutePath,
+            BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+        ) ?: throw IllegalStateException("Could not decode captured image.")
+
         val exif = ExifInterface(file.absolutePath)
-        val orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        val orientation = exif.getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL
+        )
         val rotation = when (orientation) {
             ExifInterface.ORIENTATION_ROTATE_90 -> 90f
             ExifInterface.ORIENTATION_ROTATE_180 -> 180f
             ExifInterface.ORIENTATION_ROTATE_270 -> 270f
             else -> 0f
         }
-        val upright = if (rotation != 0f) {
-            val matrix = android.graphics.Matrix().apply { postRotate(rotation) }
-            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also {
-                if (it !== bitmap) bitmap.recycle()
-            }
-        } else bitmap
-        val bytes = ByteArrayOutputStream()
-        upright.compress(Bitmap.CompressFormat.JPEG, 86, bytes)
-        upright.recycle()
-        if (bytes.size() > 5 * 1024 * 1024) {
-            throw IllegalStateException("Image is larger than 5 MB. Move closer to the card and retry.")
-        }
-        file.writeBytes(bytes.toByteArray())
+        if (rotation == 0f) return decoded
+
+        val matrix = android.graphics.Matrix().apply { postRotate(rotation) }
+        val upright = Bitmap.createBitmap(
+            decoded, 0, 0, decoded.width, decoded.height, matrix, true
+        )
+        if (upright !== decoded) decoded.recycle()
+        return upright
     }
 
-    private fun fillForm(fields: JSONObject) {
-        setField("documentType", fields.optString("documentType"))
-        setField("fullName", fields.optString("fullName"))
-        setField("idNumber", fields.optString("idNumber"))
-        setField("dateOfBirth", fields.optString("dateOfBirth"))
-        setField("gender", fields.optString("gender"))
-        setField("address", fields.optString("address"))
+    private fun fillForm(fields: IdFields) {
+        setField("documentType", fields.documentType)
+        setField("fullName", fields.fullName)
+        setField("idNumber", fields.idNumber)
+        setField("dateOfBirth", fields.dateOfBirth)
+        setField("gender", fields.gender)
+        setField("address", fields.address)
     }
 
     private fun setField(key: String, value: String) {
         if (value.isNotBlank() && value != "null") inputs[key]?.setText(value)
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == CAMERA_PERMISSION_REQUEST && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+        if (requestCode == CAMERA_PERMISSION_REQUEST &&
+            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
+        ) {
             startCamera()
         } else if (requestCode == CAMERA_PERMISSION_REQUEST) {
             statusText.text = "Camera permission is required to scan an ID card."
@@ -310,7 +432,10 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
-        cameraExecutor.shutdown()
+        latinRecognizer?.close()
+        devanagariRecognizer?.close()
+        tesseract?.recycle()
+        cameraExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -330,41 +455,11 @@ private class CardGuideView(context: android.content.Context) : View(context) {
         val width = measuredWidth - margin * 2
         val height = width / 1.586f
         val top = (measuredHeight - height) / 2f
-        canvas.drawRoundRect(RectF(margin, top, measuredWidth - margin, top + height),
-            16f * resources.displayMetrics.density, 16f * resources.displayMetrics.density, guidePaint)
-    }
-}
-
-private object CloudVisionClient {
-    fun upload(endpoint: String, token: String, image: File): String {
-        val urlText = if (endpoint.endsWith("/v1/ocr")) endpoint else endpoint + "/v1/ocr"
-        val connection = java.net.URL(urlText).openConnection() as java.net.HttpURLConnection
-        try {
-            connection.requestMethod = "POST"
-            connection.connectTimeout = 15_000
-            connection.readTimeout = 50_000
-            connection.doOutput = true
-            connection.setRequestProperty("Authorization", "Bearer " + token)
-            connection.setRequestProperty("Content-Type", "image/jpeg")
-            connection.setRequestProperty("Accept", "application/json")
-            connection.setFixedLengthStreamingMode(image.length().toInt())
-            image.inputStream().use { input ->
-                connection.outputStream.use { output -> input.copyTo(output, 16 * 1024) }
-            }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                val message = try {
-                    JSONObject(body).optString("detail", "OCR service returned HTTP " + code)
-                } catch (_: Exception) {
-                    "OCR service returned HTTP " + code
-                }
-                throw IllegalStateException(message)
-            }
-            return body
-        } finally {
-            connection.disconnect()
-        }
+        canvas.drawRoundRect(
+            RectF(margin, top, measuredWidth - margin, top + height),
+            16f * resources.displayMetrics.density,
+            16f * resources.displayMetrics.density,
+            guidePaint
+        )
     }
 }

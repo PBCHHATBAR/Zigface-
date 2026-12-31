@@ -1,4 +1,4 @@
-name: Build Zig ID Cloud Vision APK
+name: Build ZigFace Offline ID Scanner APK
 
 on:
   push:
@@ -8,7 +8,6 @@ on:
 permissions:
   contents: read
 
-
 env:
   ZIG_VERSION: "0.13.0"
   NDK_VERSION: "27.0.12077973"
@@ -16,7 +15,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -50,11 +49,21 @@ jobs:
         with:
           version: "0.13.0"
 
+      - name: Fetch Gujarati Tesseract model
+        shell: bash
+        run: |
+          set -euo pipefail
+          MODEL="id-card-cloudvision/app/src/main/assets/tessdata/guj.traineddata"
+          mkdir -p "$(dirname "$MODEL")"
+          curl --fail --location --retry 3 --silent --show-error             "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/guj.traineddata"             --output "$MODEL"
+          test "$(stat -c%s "$MODEL")" -gt 500000
+          ls -lh "$MODEL"
+
       - name: Test Zig field parser
         working-directory: id-card-cloudvision/zig
         run: zig test id_fields.zig
 
-      - name: Build libc-free Zig parser and JNI bridge for ARM64
+      - name: Build Zig parser and JNI bridge for ARM64
         shell: bash
         run: |
           set -euo pipefail
@@ -64,32 +73,40 @@ jobs:
           JNI_OBJ="$RUNNER_TEMP/jni_bridge.o"
           OUT="id-card-cloudvision/app/src/main/jniLibs/arm64-v8a/libidfields.so"
           mkdir -p "$(dirname "$OUT")"
-          zig build-obj id-card-cloudvision/zig/id_fields.zig -target aarch64-linux-android.26 -O ReleaseFast -fPIC -femit-bin="$ZIG_OBJ"
+          zig build-obj id-card-cloudvision/zig/id_fields.zig             -target aarch64-linux-android.26 -O ReleaseFast -fPIC -femit-bin="$ZIG_OBJ"
           "$CLANG" -O2 -fPIC -c id-card-cloudvision/zig/jni_bridge.c -o "$JNI_OBJ"
           "$CLANG" -shared -Wl,-soname,libidfields.so -o "$OUT" "$ZIG_OBJ" "$JNI_OBJ"
           test -s "$OUT"
           "$NDK_BIN/llvm-readelf" -h "$OUT" | grep -q "AArch64"
           ls -lh "$OUT"
 
-      - name: Build debug APK
+      - name: Run Kotlin extraction tests
+        working-directory: id-card-cloudvision
+        run: gradle --no-daemon :app:testDebugUnitTest
+
+      - name: Build offline debug APK
         working-directory: id-card-cloudvision
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Verify minimal APK
+      - name: Verify offline APK contents
         shell: bash
         run: |
           set -euo pipefail
           APK="id-card-cloudvision/app/build/outputs/apk/debug/app-debug.apk"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           test -s "$APK"
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libidfields.so"
-          ! unzip -l "$APK" | grep -Eiq "tflite|onnx|ppocr|mobilefacenet|blazeface"
+          unzip -l "$APK" | grep -q "assets/tessdata/guj.traineddata"
+          "$AAPT" dump permissions "$APK" > "$RUNNER_TEMP/permissions.txt"
+          grep -q "android.permission.CAMERA" "$RUNNER_TEMP/permissions.txt"
+          ! grep -q "android.permission.INTERNET" "$RUNNER_TEMP/permissions.txt"
           ls -lh "$APK"
           sha256sum "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Zig-ID-CloudVision-ARM64-Debug-APK
+          name: ZigFace-Offline-ID-Scanner-ARM64-APK
           path: id-card-cloudvision/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14

@@ -1,29 +1,48 @@
-# Zig ID Cloud Vision
+# ZigFace Offline ID Scanner
 
-A separate minimal ID-card scanner project inside this repository.
+An offline-first Android identity-card OCR app. The Android camera bridge is Kotlin/CameraX; the field-rule parser remains a small native Zig library.
 
-## Flow
+## OCR pipeline
 
-1. CameraX provides only Android camera preview and JPEG capture.
-2. The app resizes the image locally and uploads it over HTTPS to the configured Cloud Run gateway after explicit consent.
-3. The gateway calls Google Cloud Vision DOCUMENT_TEXT_DETECTION and returns recognized text and text-block bounding polygons.
-4. A small allocation-free Zig library recognizes common Indian document patterns and maps extracted text into form fields.
-5. The app fills editable fields for user review; it does not submit or save the form automatically.
+1. CameraX captures a high-quality JPEG. The image is decoded upright and downscaled only when its longest edge exceeds 2500 pixels.
+2. Bundled Google ML Kit Text Recognition runs locally for Latin and Devanagari scripts (English and Hindi).
+3. Gujarati Tesseract 5.5.1 runs as a fallback when the first pass has not isolated key fields. Its `guj.traineddata` model is bundled in the APK and copied once into the app-private files directory.
+4. Kotlin regex/rule extraction isolates PAN, Aadhaar, Voter ID and Driving Licence number formats, holder name, date of birth and gender. The Zig parser remains as a secondary field parser/fallback.
+5. Extracted values are prefilled into editable fields; the user must review and correct them.
 
-First-pass text formats: Aadhaar, PAN, Voter ID, and Driving Licence. Other documents still show the full OCR text and remain classified as UNKNOWN.
+## Offline and privacy properties
+
+- The app manifest requests camera permission only; it has no Internet permission.
+- Bundled ML Kit models and the Gujarati Tesseract model are included at build time. OCR does not require a server or first-run model download.
+- Captured image files are temporary and deleted after OCR. OCR is performed on-device.
+- ID values are never automatically submitted or saved by this scanner.
+
+## Speed and accuracy choices
+
+- ML Kit runs first because it is fast on most Android devices.
+- Tesseract is initialized lazily and retained for reuse; its heavier OCR pass only runs when key fields are missing.
+- Tesseract uses the `tessdata_fast` Gujarati model for a smaller, faster fallback model.
+- Images are capped at 2500 pixels on the longest edge while retaining the original capture quality for normal ID-card text.
+- Regex rules require exact ID formats and isolate gender as a complete labelled/standalone value (so `FEMALE` is not mistaken for `MALE`).
+- Unknown or ambiguous values remain editable. No OCR system can guarantee a correct identity field from a blurred, reflective or partially cropped card.
 
 ## Build
 
-Open the GitHub Actions workflow named Build Zig ID Cloud Vision APK on the feature/cloud-vision-idcard branch. It tests the Zig parser, builds a small ARM64 Zig/JNI library, and packages the debug APK. No local OCR models, TensorFlow Lite, ONNX Runtime, or OpenCV are included in this APK.
+GitHub Actions on `feature/cloud-vision-idcard`:
+1. Downloads the official Gujarati model from `tesseract-ocr/tessdata_fast`.
+2. Tests the Zig parser and Kotlin extraction rules.
+3. Builds the ARM64 Zig/JNI library.
+4. Builds and verifies the offline APK, including the Gujarati model and absence of the Internet permission.
 
-## Cloud Vision setup
+Workflow: `.github/workflows/build-cloud-vision-idcard.yml`.
 
-Deploy the backend in the backend folder using backend/README.md. Enter the Cloud Run HTTPS URL and generated bearer token in the app. No Google service-account JSON key or Vision API credential is included in the APK.
+## Supported first-pass formats
 
-Cloud Vision provides document text recognition and text geometry; it is not a dedicated universal ID-card classifier. This build uses OCR text patterns in Zig to classify supported card types. The camera has a visual framing guide but does not yet perform automatic card-edge detection or perspective correction.
+- Aadhaar: 12-digit number when an Aadhaar/UIDAI label is present.
+- PAN: 5 letters + 4 digits + 1 letter.
+- Voter ID: 3 letters + 7 digits.
+- Driving Licence: common 2-letter state + 2-digit RTO + year + serial pattern.
+- Name rules avoid common document headings and explicit father/mother/spouse-name lines.
+- Gender recognizes complete English, Hindi and Gujarati labels/values.
 
-## Privacy and review
-
-The app asks for consent before upload, compresses the image locally, sends it to the configured Cloud Run service, and deletes its temporary local capture after the request. The backend does not persist image bytes or OCR results and returns no-store headers. Google Cloud processing is still a third-party processing step: review your Google Cloud terms, access controls, and retention configuration before using real identity documents.
-
-All mapped details are suggestions. Check the physical ID before relying on name, number, date of birth, gender, or address. The starter backend uses a generated bearer token; production deployments should use per-user/per-device credentials, rate limits, and token rotation.
+This is a field-prefill assistant, not an official identity verification service. Always verify extracted details against the original card. The legacy `backend/` directory is not used by this offline Android app.
