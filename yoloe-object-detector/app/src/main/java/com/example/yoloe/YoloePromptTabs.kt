@@ -1,11 +1,12 @@
 package com.example.yoloe
 
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -17,260 +18,154 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import java.io.File
 
-/**
- * Prompt setup + live test tabs for the offline YOLOE camera screen.
- *
- * Text prompts can be selected at runtime only when their exact label is already
- * embedded in the exported NCNN model. New text labels require a new model export.
- * Visual examples are stored locally for dataset/profile preparation; this
- * NCNN build does not yet execute visual-prompt embeddings at inference time.
- */
+/** Material-inspired prompt workspace. Saving prompts/references does not train the model. */
 class YoloePromptTabs private constructor(
-    private val activity: ComponentActivity,
-    private val root: FrameLayout,
+    private val activity: ComponentActivity, private val root: FrameLayout,
     private val detectorProvider: () -> YoloeNcnn?,
-    private val onTrainingSelected: () -> Unit,
-    private val onTestingSelected: () -> Unit
+    private val onTrainingSelected: () -> Unit, private val onTestingSelected: () -> Unit
 ) {
     private val prefs = activity.getSharedPreferences("yoloe_prompt_workspace", 0)
     private lateinit var imagePicker: ActivityResultLauncher<String>
-    private lateinit var trainingPanel: LinearLayout
     private lateinit var promptInput: EditText
     private lateinit var statusText: TextView
     private lateinit var labelText: TextView
     private lateinit var promptList: LinearLayout
-    private lateinit var promptScroll: ScrollView
-    private var selectedVisualPrompt: File? = null
+    private lateinit var trainingTab: TextView
+    private lateinit var testingTab: TextView
     private var isTesting = false
+    private val bg = Color.rgb(12,18,32)
+    private val surface = Color.rgb(25,34,52)
+    private val raised = Color.rgb(37,50,71)
+    private val accent = Color.rgb(18,137,165)
+    private val muted = Color.rgb(174,188,207)
+    private val green = Color.rgb(110,231,183)
 
     companion object {
-        fun install(
-            activity: ComponentActivity,
-            root: FrameLayout,
-            detectorProvider: () -> YoloeNcnn?,
-            onTrainingSelected: () -> Unit,
-            onTestingSelected: () -> Unit
-        ): YoloePromptTabs {
-            return YoloePromptTabs(
-                activity, root, detectorProvider, onTrainingSelected, onTestingSelected
-            ).also { it.mount() }
-        }
+        fun install(activity: ComponentActivity, root: FrameLayout, detectorProvider: () -> YoloeNcnn?,
+                    onTrainingSelected: () -> Unit, onTestingSelected: () -> Unit) =
+            YoloePromptTabs(activity,root,detectorProvider,onTrainingSelected,onTestingSelected).also { it.mount() }
     }
-
-    private fun dp(value: Int): Int =
-        (value * activity.resources.displayMetrics.density).toInt()
-
-    private fun text(value: String, size: Float = 14f, bold: Boolean = false): TextView {
-        return TextView(activity).apply {
-            text = value
-            textSize = size
-            setTextColor(Color.WHITE)
-            if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setPadding(dp(4), dp(6), dp(4), dp(6))
-        }
+    private fun dp(v:Int)=(v*activity.resources.displayMetrics.density).toInt()
+    private fun shape(color:Int,radius:Int=16)=GradientDrawable().apply { setColor(color);cornerRadius=dp(radius).toFloat() }
+    private fun label(s:String,size:Float=14f,bold:Boolean=false,color:Int=Color.WHITE)=TextView(activity).apply {
+        text=s;textSize=size;setTextColor(color);if(bold)setTypeface(typeface,Typeface.BOLD)
+        setPadding(dp(2),dp(4),dp(2),dp(4))
     }
-
-    private fun button(value: String, onClick: () -> Unit): Button {
-        return Button(activity).apply {
-            text = value
-            isAllCaps = false
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(20, 116, 144))
-            setOnClickListener { onClick() }
-        }
+    private fun card()=LinearLayout(activity).apply {
+        orientation=LinearLayout.VERTICAL;background=shape(surface,20);setPadding(dp(16),dp(14),dp(16),dp(14));elevation=dp(2).toFloat()
+    }
+    private fun gap(parent:LinearLayout,h:Int=12){parent.addView(View(activity),LinearLayout.LayoutParams(1,dp(h)))}
+    private fun action(s:String,primary:Boolean=true,click:()->Unit)=TextView(activity).apply {
+        text=s;textSize=14f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);setTypeface(typeface,Typeface.BOLD)
+        background=shape(if(primary)accent else raised,14);setPadding(dp(12),dp(14),dp(12),dp(14))
+        isClickable=true;isFocusable=true;setOnClickListener{click()}
     }
 
     private fun mount() {
-        imagePicker = activity.registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-            if (uri != null) saveVisualPrompt(uri)
+        imagePicker=activity.registerForActivityResult(ActivityResultContracts.GetContent()){if(it!=null)saveVisualPrompt(it)}
+        val content=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(20));setBackgroundColor(bg)}
+        val scroll=ScrollView(activity).apply{isFillViewport=true;addView(content,ViewGroup.LayoutParams(-1,-2))}
+        root.addView(scroll,FrameLayout.LayoutParams(-1,-1))
+        content.addView(label("YOLOE WORKSPACE",12f,true,green))
+        content.addView(label("Prompt Studio",28f,true))
+        content.addView(label("Create reusable prompt profiles and test classes supported by this model.",14f,false,muted))
+        gap(content,16)
+
+        val prompt=card()
+        prompt.addView(label("TEXT PROMPT",12f,true,green))
+        promptInput=EditText(activity).apply{
+            hint="e.g. Aadhaar card front";setHintTextColor(muted);setTextColor(Color.WHITE);textSize=16f
+            setSingleLine(true);setPadding(dp(14),dp(12),dp(14),dp(12));background=shape(raised,12)
         }
+        gap(prompt,5);prompt.addView(promptInput,LinearLayout.LayoutParams(-1,dp(54)));gap(prompt,10)
+        val actions=LinearLayout(activity).apply{orientation=LinearLayout.HORIZONTAL}
+        actions.addView(action("Save prompt"){saveTextPrompt()},LinearLayout.LayoutParams(0,-2,1f))
+        actions.addView(View(activity),LinearLayout.LayoutParams(dp(8),1))
+        actions.addView(action("Use in Testing",false){useTextPrompt()},LinearLayout.LayoutParams(0,-2,1f))
+        prompt.addView(actions);content.addView(prompt)
 
-        trainingPanel = LinearLayout(activity).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(17, 24, 39))
-            setPadding(dp(18), dp(16), dp(18), dp(92))
-        }
+        gap(content)
+        val visual=card()
+        visual.addView(label("VISUAL REFERENCE",12f,true,green))
+        visual.addView(label("Save a sample image to your local prompt library.",14f,false,muted));gap(visual,8)
+        visual.addView(action("＋  Choose reference image"){imagePicker.launch("image/*")})
+        gap(visual,5)
+        visual.addView(label("Stored locally only. Live visual-prompt matching is not implemented in this NCNN build.",12f,false,muted))
+        content.addView(visual)
 
-        val scroll = ScrollView(activity)
-        promptScroll = scroll
-        scroll.addView(trainingPanel, ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
+        gap(content)
+        val model=card()
+        model.addView(label("MODEL LABELS",12f,true,green))
+        model.addView(label("Classes currently available for detection.",13f,false,muted))
+        labelText=label("Checking bundled model…",13f);gap(model,5);model.addView(labelText)
+        content.addView(model)
 
-        trainingPanel.addView(text("OBJECT PROMPT LAB", 21f, true))
-        trainingPanel.addView(text(
-            "Prepare a text prompt or save a visual reference, then switch to Testing."
-        ))
-        trainingPanel.addView(text("TEXT PROMPT", 13f, true))
+        gap(content)
+        val saved=card()
+        saved.addView(label("SAVED PROMPTS",12f,true,green))
+        saved.addView(label("Tap any item to load it into the editor.",13f,false,muted))
+        promptList=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL};saved.addView(promptList)
+        content.addView(saved)
 
-        promptInput = EditText(activity).apply {
-            hint = "Example: Aadhaar card front"
-            setHintTextColor(Color.LTGRAY)
-            setTextColor(Color.WHITE)
-            textSize = 16f
-            setSingleLine(true)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            setBackgroundColor(Color.rgb(38, 50, 66))
-        }
-        trainingPanel.addView(promptInput, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(54)
-        ))
+        gap(content)
+        val note=card().apply{background=shape(Color.rgb(20,57,58),16)}
+        statusText=label("Saving a prompt does not train YOLOE. New classes require a model export and APK rebuild.",12f,false,green)
+        note.addView(statusText);content.addView(note)
 
-        trainingPanel.addView(button("Save text prompt") { saveTextPrompt() })
-        trainingPanel.addView(button("Use selected text prompt in Testing") { useTextPrompt() })
-        trainingPanel.addView(text("VISUAL PROMPT", 13f, true))
-        trainingPanel.addView(button("Choose reference image") {
-            imagePicker.launch("image/*")
-        })
-        trainingPanel.addView(text(
-            "Visual reference storage is enabled. Live visual-prompt matching is not part of this NCNN build yet.",
-            12f
-        ))
-
-        trainingPanel.addView(text("LABELS IN THIS APK", 13f, true))
-        labelText = text("Loading model labels…", 12f)
-        trainingPanel.addView(labelText)
-
-        trainingPanel.addView(text("SAVED PROMPTS", 13f, true))
-        promptList = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
-        trainingPanel.addView(promptList)
-
-        statusText = text(
-            "Text prompts work immediately only when they match a label embedded in the current model.",
-            12f
-        )
-        statusText.setTextColor(Color.rgb(134, 239, 172))
-        trainingPanel.addView(statusText)
-
-        val panelParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT
-        )
-        root.addView(scroll, panelParams)
-
-        val tabs = LinearLayout(activity).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setBackgroundColor(Color.rgb(9, 15, 25))
-        }
-        val trainingTab = button("TRAINING") { showTraining(scroll) }
-        val testingTab = button("TESTING") { showTesting(scroll) }
-        tabs.addView(trainingTab, LinearLayout.LayoutParams(0, dp(60), 1f))
-        tabs.addView(testingTab, LinearLayout.LayoutParams(0, dp(60), 1f))
-        root.addView(tabs, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            dp(60),
-            Gravity.BOTTOM
-        ))
-
-        updateModelLabels()
-        renderSavedPrompts()
-        showTraining(scroll)
+        val nav=LinearLayout(activity).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER;background=shape(Color.rgb(20,29,45),0);setPadding(dp(10),dp(7),dp(10),dp(7));elevation=dp(12).toFloat()}
+        trainingTab=navItem("Prompt Studio"){showTraining(scroll)}
+        testingTab=navItem("Live Testing"){showTesting(scroll)}
+        nav.addView(trainingTab,LinearLayout.LayoutParams(0,dp(54),1f))
+        nav.addView(testingTab,LinearLayout.LayoutParams(0,dp(54),1f))
+        root.addView(nav,FrameLayout.LayoutParams(-1,dp(68),Gravity.BOTTOM))
+        scroll.setPadding(0,0,0,dp(76))
+        updateModelLabels();renderSavedPrompts();showTraining(scroll)
     }
 
-    private fun updateModelLabels() {
-        val labels = detectorProvider()?.classLabels.orEmpty()
-        labelText.text = if (labels.isEmpty()) {
-            "Model not loaded. Check the bundled NCNN model."
-        } else {
-            labels.joinToString("\n") { "• $it" }
-        }
+    private fun navItem(s:String,click:()->Unit)=TextView(activity).apply{
+        text=s;textSize=14f;gravity=Gravity.CENTER;setTypeface(typeface,Typeface.BOLD);setTextColor(Color.WHITE)
+        background=shape(raised,16);isClickable=true;isFocusable=true;setOnClickListener{click()}
     }
-
-    private fun savedTextPrompts(): MutableSet<String> =
-        (prefs.getStringSet("text_prompts", emptySet()) ?: emptySet()).toMutableSet()
-
-    private fun saveTextPrompt() {
-        val prompt = promptInput.text.toString().trim()
-        if (prompt.isEmpty()) {
-            statusText.text = "Enter a text prompt first."
-            return
-        }
-        val prompts = savedTextPrompts()
-        prompts.add(prompt)
-        prefs.edit().putStringSet("text_prompts", prompts).apply()
-        val matches = detectorProvider()?.classLabels.orEmpty().any {
-            it.equals(prompt, ignoreCase = true)
-        }
-        renderSavedPrompts()
-        statusText.text = if (matches) {
-            "Saved. This prompt exists in the bundled model and can be tested now."
-        } else {
-            "Saved as a prompt profile. This label is not embedded in this APK; export a new YOLOE model and rebuild to detect it."
-        }
+    private fun updateNav(){trainingTab.background=shape(if(!isTesting)accent else raised,16);testingTab.background=shape(if(isTesting)accent else raised,16)}
+    private fun updateModelLabels(){
+        val labels=detectorProvider()?.classLabels.orEmpty()
+        labelText.text=if(labels.isEmpty())"Model not loaded. Check the bundled NCNN model." else labels.joinToString("   •   ")
     }
-
-    private fun useTextPrompt() {
-        val prompt = promptInput.text.toString().trim()
-        if (prompt.isEmpty()) {
-            statusText.text = "Enter or select a saved text prompt first."
-            return
-        }
-        val detector = detectorProvider()
-        if (detector?.setActiveTextPrompt(prompt) != true) {
-            statusText.text =
-                "‘$prompt’ is not in this model. Build a new prompt-specific NCNN model before testing it."
-            return
-        }
-        prefs.edit().putString("active_text_prompt", prompt).apply()
-        statusText.text = "Testing only: $prompt"
-        if (!isTesting) onTestingSelected()
-        isTesting = true
-        // The camera view and its live YOLOE bounding-box overlay are now visible.
-        promptScroll.visibility = View.GONE
+    private fun savedTextPrompts()=(prefs.getStringSet("text_prompts",emptySet())?:emptySet()).toMutableSet()
+    private fun saveTextPrompt(){
+        val p=promptInput.text.toString().trim()
+        if(p.isEmpty()){statusText.text="Enter a prompt before saving.";return}
+        val items=savedTextPrompts();items.add(p);prefs.edit().putStringSet("text_prompts",items).apply();renderSavedPrompts()
+        val match=detectorProvider()?.classLabels.orEmpty().any{it.equals(p,true)}
+        statusText.text=if(match)"Saved. This class is available in the bundled model." else
+            "Saved as a profile only. This class is not embedded in the model; export a model containing it and rebuild."
     }
-
-    private fun saveVisualPrompt(uri: Uri) {
-        try {
-            val folder = File(activity.filesDir, "yoloe-visual-prompts")
-            if (!folder.exists() && !folder.mkdirs()) {
-                throw IllegalStateException("Cannot create visual prompt folder")
-            }
-            val target = File(folder, "visual-prompt-${System.currentTimeMillis()}.jpg")
-            val input = activity.contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("Cannot open selected image")
-            input.use { source ->
-                target.outputStream().use { output -> source.copyTo(output) }
-            }
-            selectedVisualPrompt = target
-            prefs.edit().putString("visual_prompt_path", target.absolutePath).apply()
-            statusText.text =
-                "Visual example saved locally. This build does not yet use visual embeddings for live detection."
-            Toast.makeText(activity, "Visual reference saved", Toast.LENGTH_SHORT).show()
-        } catch (error: Exception) {
-            statusText.text = "Could not save image: ${error.message ?: "unknown error"}"
+    private fun useTextPrompt(){
+        val p=promptInput.text.toString().trim()
+        if(p.isEmpty()){statusText.text="Enter or choose a saved prompt first.";return}
+        if(detectorProvider()?.setActiveTextPrompt(p)!=true){statusText.text="“$p” is not embedded in this model. A new YOLOE export is required.";return}
+        prefs.edit().putString("active_text_prompt",p).apply();statusText.text="Active testing prompt: $p"
+        showTesting(root.getChildAt(0))
+    }
+    private fun saveVisualPrompt(uri:Uri){
+        try{
+            val folder=File(activity.filesDir,"yoloe-visual-prompts");if(!folder.exists()&&!folder.mkdirs())error("Cannot create prompt folder")
+            val file=File(folder,"visual-prompt-${System.currentTimeMillis()}.jpg")
+            activity.contentResolver.openInputStream(uri)?.use{input->file.outputStream().use{input.copyTo(it)}}?:error("Cannot open image")
+            prefs.edit().putString("visual_prompt_path",file.absolutePath).apply()
+            statusText.text="Reference saved locally. Live visual matching is not active in this build."
+            renderSavedPrompts();Toast.makeText(activity,"Reference image saved",Toast.LENGTH_SHORT).show()
+        }catch(e:Exception){statusText.text="Could not save image: ${e.message?: "unknown error"}"}
+    }
+    private fun renderSavedPrompts(){
+        promptList.removeAllViews();val items=savedTextPrompts().sorted()
+        if(items.isEmpty())promptList.addView(label("No saved prompts yet.",13f,false,muted))
+        items.forEach{p->
+            val item=TextView(activity).apply{text="›   $p";textSize=14f;setTextColor(Color.WHITE);setPadding(dp(12),dp(12),dp(12),dp(12));background=shape(raised,12);isClickable=true;setOnClickListener{promptInput.setText(p);promptInput.setSelection(p.length)}}
+            val lp=LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(7);promptList.addView(item,lp)
         }
+        prefs.getString("visual_prompt_path",null)?.takeIf{it.isNotBlank()}?.let{promptList.addView(label("Image reference: ${File(it).name}",12f,false,muted))}
     }
-
-    private fun renderSavedPrompts() {
-        promptList.removeAllViews()
-        val prompts = savedTextPrompts().sorted()
-        if (prompts.isEmpty()) {
-            promptList.addView(text("No text prompts saved yet.", 12f))
-        } else {
-            prompts.forEach { prompt ->
-                val item = text("• $prompt", 13f)
-                item.setOnClickListener { promptInput.setText(prompt) }
-                promptList.addView(item)
-            }
-        }
-        val visual = prefs.getString("visual_prompt_path", null)
-        if (!visual.isNullOrBlank()) {
-            promptList.addView(text("• Visual example: ${File(visual).name}", 12f))
-        }
-    }
-
-    private fun showTraining(scroll: View) {
-        if (isTesting) onTrainingSelected()
-        isTesting = false
-        scroll.visibility = View.VISIBLE
-    }
-
-    private fun showTesting(scroll: View) {
-        updateModelLabels()
-        scroll.visibility = View.GONE
-        if (!isTesting) onTestingSelected()
-        isTesting = true
-    }
+    private fun showTraining(scroll:View){if(isTesting)onTrainingSelected();isTesting=false;scroll.visibility=View.VISIBLE;updateNav()}
+    private fun showTesting(scroll:View){updateModelLabels();scroll.visibility=View.GONE;if(!isTesting)onTestingSelected();isTesting=true;updateNav()}
 }
