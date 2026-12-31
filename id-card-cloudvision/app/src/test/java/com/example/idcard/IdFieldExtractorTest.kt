@@ -58,6 +58,16 @@ class IdFieldExtractorTest {
     }
 
     @Test
+    fun backsideRelationWithoutAddressHeadingIsAddressOnly() {
+        val fields = IdFieldExtractor.extract(
+            "C/O RAMESH PATEL\\n12 SHIV NAGAR, RAJKOT\\nGUJARAT 360001"
+        )
+        assertTrue(fields.addressOnlySide)
+        assertTrue(fields.fullName.isBlank())
+        assertTrue(fields.address.contains("RAMESH PATEL"))
+    }
+
+    @Test
     fun nameFilterAllowsGujaratiCombiningMarksButRejectsDigits() {
         val fields = IdFieldExtractor.extract("Name: કિરણ પટેલ\nUIDAI")
         assertEquals("કિરણ પટેલ", fields.fullName)
