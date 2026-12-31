@@ -45,7 +45,9 @@ const Fields = struct {
 
 fn upperInto(input: []const u8, output: []u8) usize {
     const count = @min(input.len, output.len);
-    for (0..count) |i| output[i] = std.ascii.toUpper(input[i]);
+    for (0..count) |i| {
+        output[i] = std.ascii.toUpper(input[i]);
+    }
     return count;
 }
 
@@ -64,8 +66,12 @@ fn isAlpha(ch: u8) bool {
 
 fn isPan(token: []const u8) bool {
     if (token.len != 10) return false;
-    for (0..5) |i| if (!isAlpha(token[i])) return false;
-    for (5..9) |i| if (!isDigit(token[i])) return false;
+    for (0..5) |i| {
+        if (!isAlpha(token[i])) return false;
+    }
+    for (5..9) |i| {
+        if (!isDigit(token[i])) return false;
+    }
     return isAlpha(token[9]);
 }
 
@@ -111,14 +117,19 @@ fn findVoterId(input: []const u8) ?[]const u8 {
     while (tokens.next()) |token| {
         if (token.len != 10) continue;
         var valid = true;
-        for (0..3) |i| if (!isAlpha(token[i])) {
-            valid = false;
-            break;
-        };
-        for (3..10) |i| if (!isDigit(token[i])) {
-            valid = false;
-            break;
-        };
+        for (0..3) |i| {
+            if (!isAlpha(token[i])) {
+                valid = false;
+                break;
+            }
+        }
+        if (!valid) continue;
+        for (3..10) |i| {
+            if (!isDigit(token[i])) {
+                valid = false;
+                break;
+            }
+        }
         if (valid) return token;
     }
     return null;
@@ -193,7 +204,11 @@ fn isCandidateName(line: []const u8) bool {
     var letters: usize = 0;
     var digits: usize = 0;
     for (line) |ch| {
-        if (isAlpha(ch)) letters += 1 else if (isDigit(ch)) digits += 1;
+        if (isAlpha(ch)) {
+            letters += 1;
+        } else if (isDigit(ch)) {
+            digits += 1;
+        }
     }
     if (letters < 3 or digits > 1) return false;
 
@@ -206,17 +221,44 @@ fn isCandidateName(line: []const u8) bool {
         "COMMISSION", "DRIVING", "LICENCE", "LICENSE", "DOB", "DATE OF BIRTH",
         "GENDER", "ADDRESS", "MALE", "FEMALE", "SIGNATURE", "UNIQUE",
     };
-    for (exclusions) |word| if (has(u, word)) return false;
+    for (exclusions) |word| {
+        if (has(u, word)) return false;
+    }
     return true;
 }
 
 fn labelTail(line: []const u8, upper_line: []const u8, label: []const u8) []const u8 {
     if (std.mem.indexOf(u8, upper_line, label)) |position| {
-        var tail = line[@min(line.len, position + label.len)..];
-        tail = std.mem.trimStart(u8, tail, " \t:-|");
+        const start = @min(line.len, position + label.len);
+        const tail = std.mem.trimStart(u8, line[start..], " \t:-|");
         return std.mem.trim(u8, tail, " \t\r\n");
     }
     return "";
+}
+
+fn parseDrivingLicenceNumber(input: []const u8, out: *Fixed) void {
+    var lines = std.mem.splitScalar(u8, input, '\n');
+    while (lines.next()) |line| {
+        var upper_buf: [512]u8 = undefined;
+        const n = upperInto(line, &upper_buf);
+        const upper = upper_buf[0..n];
+        var tail: []const u8 = "";
+        if (has(upper, "DL NO")) {
+            tail = labelTail(line, upper, "DL NO");
+        } else if (has(upper, "DLNO")) {
+            tail = labelTail(line, upper, "DLNO");
+        } else if (has(upper, "LICENCE NUMBER")) {
+            tail = labelTail(line, upper, "LICENCE NUMBER");
+        } else if (has(upper, "LICENSE NUMBER")) {
+            tail = labelTail(line, upper, "LICENSE NUMBER");
+        }
+        if (tail.len == 0) continue;
+        var tokens = std.mem.tokenizeAny(u8, tail, " \t\r\n:;");
+        if (tokens.next()) |value| {
+            if (value.len >= 8 and value.len <= 20) out.set(value);
+            if (!out.empty()) return;
+        }
+    }
 }
 
 fn parseText(input: []const u8) Fields {
@@ -233,7 +275,9 @@ fn parseText(input: []const u8) Fields {
     {
         fields.document_type = "AADHAAR";
         findAadhaar(input, &fields.id_number);
-    } else if (has(uppercase, "PERMANENT ACCOUNT NUMBER") or has(uppercase, "INCOME TAX DEPARTMENT") or pan != null) {
+    } else if (has(uppercase, "PERMANENT ACCOUNT NUMBER") or
+        has(uppercase, "INCOME TAX DEPARTMENT") or pan != null)
+    {
         fields.document_type = "PAN";
         if (pan) |value| fields.id_number.set(value);
     } else if (has(uppercase, "ELECTION COMMISSION") or has(uppercase, "ELECTOR PHOTO") or
@@ -241,31 +285,19 @@ fn parseText(input: []const u8) Fields {
     {
         fields.document_type = "VOTER_ID";
         if (voter) |value| fields.id_number.set(value);
-    } else if (has(uppercase, "DRIVING LICENCE") or has(uppercase, "DRIVING LICENSE") or has(uppercase, "DL NO")) {
+    } else if (has(uppercase, "DRIVING LICENCE") or has(uppercase, "DRIVING LICENSE") or
+        has(uppercase, "DL NO"))
+    {
         fields.document_type = "DRIVING_LICENCE";
-        var lines = std.mem.splitScalar(u8, input, '\n');
-        while (lines.next()) |line| {
-            var line_upper_buf: [512]u8 = undefined;
-            const line_n = upperInto(line, &line_upper_buf);
-            const line_upper = line_upper_buf[0..line_n];
-            if (has(line_upper, "DL NO") or has(line_upper, "DLNO") or has(line_upper, "LICENCE NUMBER") or has(line_upper, "LICENSE NUMBER")) {
-                var tail = labelTail(line, line_upper, "DL NO");
-                if (tail.len == 0) tail = labelTail(line, line_upper, "DLNO");
-                if (tail.len == 0) tail = labelTail(line, line_upper, "NUMBER");
-                var tokens = std.mem.tokenizeAny(u8, tail, " \t\r\n:;");
-                if (tokens.next()) |value| fields.id_number.set(value);
-                if (!fields.id_number.empty()) break;
-            }
-        }
-    } else if (pan != null) {
-        fields.document_type = "PAN";
-        if (pan) |value| fields.id_number.set(value);
+        parseDrivingLicenceNumber(input, &fields.id_number);
     }
 
-    if (fields.id_number.empty() and std.mem.eql(u8, fields.document_type, "AADHAAR")) findAadhaar(input, &fields.id_number);
+    if (fields.id_number.empty() and std.mem.eql(u8, fields.document_type, "AADHAAR")) {
+        findAadhaar(input, &fields.id_number);
+    }
     findDate(input, &fields.date_of_birth);
 
-    if (has(uppercase, "FEMALE") or has(uppercase, "FEMALE")) {
+    if (has(uppercase, "FEMALE")) {
         fields.gender.set("Female");
     } else if (has(uppercase, "TRANSGENDER")) {
         fields.gender.set("Transgender");
@@ -279,6 +311,7 @@ fn parseText(input: []const u8) Fields {
     while (lines.next()) |raw_line| {
         const line = std.mem.trim(u8, raw_line, " \t\r\n");
         if (line.len == 0) continue;
+
         var line_upper_buf: [512]u8 = undefined;
         const line_n = upperInto(line, &line_upper_buf);
         const line_upper = line_upper_buf[0..line_n];
@@ -293,6 +326,7 @@ fn parseText(input: []const u8) Fields {
             }
             continue;
         }
+
         if (pending_name and fields.full_name.empty()) {
             if (isCandidateName(line)) {
                 fields.full_name.set(line);
@@ -307,11 +341,28 @@ fn parseText(input: []const u8) Fields {
             pending_address = true;
             continue;
         }
-        if (pending_address) {
-            if (has(line_upper, "DOB") or has(line_upper, "DATE OF BIRTH") or has(line_upper, "GENDER") or
-                has(line_upper, "VID") orfn encodeFields(fields: Fields, buffer: []u8) usize {
-    var json = JsonWriter{ .buffer = buffer };
 
+        if (pending_address) {
+            if (has(line_upper, "DOB") or has(line_upper, "DATE OF BIRTH") or
+                has(line_upper, "GENDER") or has(line_upper, "VID") or
+                has(line_upper, "SIGNATURE") or has(line_upper, "PIN"))
+            {
+                pending_address = false;
+            } else if (fields.address.len < 320 and line.len < 100) {
+                fields.address.append(line);
+                continue;
+            }
+        }
+
+        if (fields.full_name.empty() and isCandidateName(line)) {
+            fields.full_name.set(line);
+        }
+    }
+    return fields;
+}
+
+fn encodeFields(fields: Fields, buffer: []u8) usize {
+    var json = JsonWriter{ .buffer = buffer };
     json.putSlice("{\"documentType\":");
     json.quoted(fields.document_type);
     json.putSlice(",\"fullName\":");
@@ -325,25 +376,13 @@ fn parseText(input: []const u8) Fields {
     json.putSlice(",\"address\":");
     json.quoted(fields.address.slice());
     json.putSlice(",\"needsReview\":true}");
-
     return if (json.failed) 0 else json.length;
-}
-ppendSlice(",\"gender\":") catch return 0;
-    appendJsonString(&json, fields.gender.slice()) catch return 0;
-    json.appendSlice(",\"address\":") catch return 0;
-    appendJsonString(&json, fields.address.slice()) catch return 0;
-    json.appendSlice(",\"needsReview\":true}") catch return 0;
-
-    const n = @min(json.items.len, buffer.len);
-    std.mem.copyForwards(u8, buffer[0..n], json.items[0..n]);
-    return n;
 }
 
 export fn zig_id_fields_parse(input: [*:0]const u8, output: [*]u8, capacity: usize) usize {
     if (capacity == 0) return 0;
     const fields = parseText(std.mem.span(input));
-    const target = output[0..capacity];
-    return encodeFields(fields, target);
+    return encodeFields(fields, output[0..capacity]);
 }
 
 test "PAN card fields are extracted" {
