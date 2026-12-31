@@ -68,12 +68,12 @@ jobs:
         run: |
           set -euo pipefail
           NDK_BIN="$ANDROID_HOME/ndk/27.0.12077973/toolchains/llvm/prebuilt/linux-x86_64/bin"
-          CLANG="$NDK_BIN/aarch64-linux-android26-clang"
+          CLANG="$NDK_BIN/aarch64-linux-android29-clang"
           ZIG_OBJ="$RUNNER_TEMP/id_fields.o"
           JNI_OBJ="$RUNNER_TEMP/jni_bridge.o"
           OUT="id-card-cloudvision/app/src/main/jniLibs/arm64-v8a/libidfields.so"
           mkdir -p "$(dirname "$OUT")"
-          zig build-obj id-card-cloudvision/zig/id_fields.zig             -target aarch64-linux-android.29 -O ReleaseFast -fPIC -femit-bin="$ZIG_OBJ"
+          zig build-obj id-card-cloudvision/zig/id_fields.zig             -target aarch64-linux-android -O ReleaseFast -fPIC -femit-bin="$ZIG_OBJ"
           "$CLANG" -O2 -fPIC -c id-card-cloudvision/zig/jni_bridge.c -o "$JNI_OBJ"
           "$CLANG" -shared -Wl,-soname,libidfields.so -o "$OUT" "$ZIG_OBJ" "$JNI_OBJ"
           test -s "$OUT"
