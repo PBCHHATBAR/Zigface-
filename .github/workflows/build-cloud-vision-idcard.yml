@@ -1,4 +1,4 @@
-name: Build ZigFace Offline ID Scanner APK
+name: Build ZigFace YOLO + ML Kit ID Scanner APK
 
 on:
   push:
@@ -15,7 +15,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 70
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,6 +25,11 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -49,15 +54,16 @@ jobs:
         with:
           version: "0.13.0"
 
-      - name: Fetch Gujarati Tesseract model
+      - name: Export pinned YOLO nano detector to TFLite
         shell: bash
         run: |
           set -euo pipefail
-          MODEL="id-card-cloudvision/app/src/main/assets/tessdata/guj.traineddata"
-          mkdir -p "$(dirname "$MODEL")"
-          curl --fail --location --retry 3 --silent --show-error             "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/guj.traineddata"             --output "$MODEL"
-          test "$(stat -c%s "$MODEL")" -gt 500000
-          ls -lh "$MODEL"
+          python -m pip install --upgrade pip
+          python -m pip install "ultralytics==8.3.0" "tensorflow-cpu==2.16.1" "huggingface-hub>=0.24.0"
+          python id-card-cloudvision/scripts/prepare_yolo_model.py
+          test -s id-card-cloudvision/app/src/main/assets/models/id_card_yolo.tflite
+          test -s id-card-cloudvision/app/src/main/assets/models/card_labels.json
+          ls -lh id-card-cloudvision/app/src/main/assets/models/
 
       - name: Test Zig field parser
         working-directory: id-card-cloudvision/zig
@@ -73,7 +79,8 @@ jobs:
           JNI_OBJ="$RUNNER_TEMP/jni_bridge.o"
           OUT="id-card-cloudvision/app/src/main/jniLibs/arm64-v8a/libidfields.so"
           mkdir -p "$(dirname "$OUT")"
-          zig build-obj id-card-cloudvision/zig/id_fields.zig             -target aarch64-linux-android -O ReleaseFast -fPIC -femit-bin="$ZIG_OBJ"
+          zig build-obj id-card-cloudvision/zig/id_fields.zig \
+            -target aarch64-linux-android -O ReleaseFast -fPIC -femit-bin="$ZIG_OBJ"
           "$CLANG" -O2 -fPIC -c id-card-cloudvision/zig/jni_bridge.c -o "$JNI_OBJ"
           "$CLANG" -shared -Wl,-soname,libidfields.so -o "$OUT" "$ZIG_OBJ" "$JNI_OBJ"
           test -s "$OUT"
@@ -84,11 +91,11 @@ jobs:
         working-directory: id-card-cloudvision
         run: gradle --no-daemon :app:testDebugUnitTest
 
-      - name: Build offline debug APK
+      - name: Build offline and online debug APK
         working-directory: id-card-cloudvision
         run: gradle --no-daemon --stacktrace :app:assembleDebug
 
-      - name: Verify offline APK contents
+      - name: Verify APK contents and permissions
         shell: bash
         run: |
           set -euo pipefail
@@ -96,17 +103,19 @@ jobs:
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           test -s "$APK"
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libidfields.so"
-          unzip -l "$APK" | grep -q "assets/tessdata/guj.traineddata"
+          unzip -l "$APK" | grep -q "assets/models/id_card_yolo.tflite"
+          unzip -l "$APK" | grep -q "assets/models/card_labels.json"
+          ! unzip -l "$APK" | grep -q "guj.traineddata"
           "$AAPT" dump permissions "$APK" > "$RUNNER_TEMP/permissions.txt"
           grep -q "android.permission.CAMERA" "$RUNNER_TEMP/permissions.txt"
-          ! grep -q "android.permission.INTERNET" "$RUNNER_TEMP/permissions.txt"
+          grep -q "android.permission.INTERNET" "$RUNNER_TEMP/permissions.txt"
           ls -lh "$APK"
           sha256sum "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZigFace-Offline-ID-Scanner-ARM64-APK
+          name: ZigFace-YOLO-MLKit-CloudVision-ARM64-APK
           path: id-card-cloudvision/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
