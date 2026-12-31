@@ -154,20 +154,39 @@ fn findDate(input: []const u8, out: *Fixed) void {
     }
 }
 
-fn appendJsonString(out: *std.ArrayList(u8), value: []const u8) !void {
-    try out.append('"');
-    for (value) |ch| {
-        switch (ch) {
-            '"' => try out.appendSlice("\\\""),
-            '\\' => try out.appendSlice("\\\\"),
-            '\n' => try out.appendSlice("\\n"),
-            '\r' => try out.appendSlice("\\r"),
-            '\t' => try out.appendSlice("\\t"),
-            else => try out.append(ch),
+const JsonWriter = struct {
+    buffer: []u8,
+    length: usize = 0,
+    failed: bool = false,
+
+    fn put(self: *JsonWriter, ch: u8) void {
+        if (self.length >= self.buffer.len) {
+            self.failed = true;
+            return;
         }
+        self.buffer[self.length] = ch;
+        self.length += 1;
     }
-    try out.append('"');
-}
+
+    fn putSlice(self: *JsonWriter, value: []const u8) void {
+        for (value) |ch| self.put(ch);
+    }
+
+    fn quoted(self: *JsonWriter, value: []const u8) void {
+        self.put('"');
+        for (value) |ch| {
+            switch (ch) {
+                '"' => self.putSlice("\\\""),
+                '\\' => self.putSlice("\\\\"),
+                '\n' => self.putSlice("\\n"),
+                '\r' => self.putSlice("\\r"),
+                '\t' => self.putSlice("\\t"),
+                else => self.put(ch),
+            }
+        }
+        self.put('"');
+    }
+};
 
 fn isCandidateName(line: []const u8) bool {
     if (line.len < 3 or line.len > 80) return false;
@@ -290,35 +309,26 @@ fn parseText(input: []const u8) Fields {
         }
         if (pending_address) {
             if (has(line_upper, "DOB") or has(line_upper, "DATE OF BIRTH") or has(line_upper, "GENDER") or
-                has(line_upper, "VID") or has(line_upper, "SIGNATURE") or has(line_upper, "PIN"))
-            {
-                pending_address = false;
-            } else if (fields.address.len < 320 and line.len < 100) {
-                fields.address.append(line);
-                continue;
-            }
-        }
-        if (fields.full_name.empty() and isCandidateName(line)) {
-            fields.full_name.set(line);
-        }
-    }
+                has(line_upper, "VID") orfn encodeFields(fields: Fields, buffer: []u8) usize {
+    var json = JsonWriter{ .buffer = buffer };
 
-    return fields;
+    json.putSlice("{\"documentType\":");
+    json.quoted(fields.document_type);
+    json.putSlice(",\"fullName\":");
+    json.quoted(fields.full_name.slice());
+    json.putSlice(",\"idNumber\":");
+    json.quoted(fields.id_number.slice());
+    json.putSlice(",\"dateOfBirth\":");
+    json.quoted(fields.date_of_birth.slice());
+    json.putSlice(",\"gender\":");
+    json.quoted(fields.gender.slice());
+    json.putSlice(",\"address\":");
+    json.quoted(fields.address.slice());
+    json.putSlice(",\"needsReview\":true}");
+
+    return if (json.failed) 0 else json.length;
 }
-
-fn encodeFields(fields: Fields, buffer: []u8) usize {
-    var json = std.ArrayList(u8).init(std.heap.page_allocator);
-    defer json.deinit();
-
-    json.appendSlice("{\"documentType\":") catch return 0;
-    appendJsonString(&json, fields.document_type) catch return 0;
-    json.appendSlice(",\"fullName\":") catch return 0;
-    appendJsonString(&json, fields.full_name.slice()) catch return 0;
-    json.appendSlice(",\"idNumber\":") catch return 0;
-    appendJsonString(&json, fields.id_number.slice()) catch return 0;
-    json.appendSlice(",\"dateOfBirth\":") catch return 0;
-    appendJsonString(&json, fields.date_of_birth.slice()) catch return 0;
-    json.appendSlice(",\"gender\":") catch return 0;
+ppendSlice(",\"gender\":") catch return 0;
     appendJsonString(&json, fields.gender.slice()) catch return 0;
     json.appendSlice(",\"address\":") catch return 0;
     appendJsonString(&json, fields.address.slice()) catch return 0;
