@@ -6,9 +6,11 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -19,6 +21,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
@@ -28,6 +31,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
 import com.paddle.ocr.EngineConfig
 import com.paddle.ocr.PaddleOCR
 import com.paddle.ocr.PaddleOCRConfig
@@ -50,6 +54,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var ocrButton: Button
     private lateinit var ocrStatus: TextView
     private lateinit var ocrText: EditText
+    private lateinit var galleryOcrPicker: ActivityResultLauncher<String>
     private val captureOcrRequested = AtomicBoolean(false)
     private val ocrBusy = AtomicBoolean(false)
 
@@ -62,6 +67,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         cameraExecutor = Executors.newSingleThreadExecutor()
+        galleryOcrPicker = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                try {
+                    runOcr(decodeGalleryBitmap(uri), "Gallery image")
+                } catch (error: Throwable) {
+                    ocrStatus.text = "Could not open image: ${error.message ?: "unknown error"}"
+                    ocrButton.isEnabled = cameraStarted && paddleOcr != null
+                    ocrButton.text = "Scan detected region"
+                }
+            }
+        }
         detector = YoloeNcnn(this).also { it.initialize() }
 
         val root = FrameLayout(this)
@@ -93,81 +109,84 @@ class MainActivity : ComponentActivity() {
             setColor(color)
             cornerRadius = dp(radius).toFloat()
         }
+        fun materialButton(title: String, color: Int, click: () -> Unit) =
+            MaterialButton(this).apply {
+                text = title
+                isAllCaps = false
+                textSize = 13f
+                setTextColor(Color.WHITE)
+                cornerRadius = dp(14)
+                insetTop = 0
+                insetBottom = 0
+                minHeight = dp(48)
+                backgroundTintList = android.content.res.ColorStateList.valueOf(color)
+                setOnClickListener { click() }
+            }
         ocrPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(14), dp(16), dp(12))
-            background = rounded(Color.rgb(18, 27, 43), 22)
-            elevation = dp(10).toFloat()
+            setPadding(dp(15), dp(12), dp(15), dp(12))
+            background = rounded(Color.rgb(15, 23, 42), 22)
+            elevation = dp(12).toFloat()
             visibility = View.GONE
         }
+        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val heading = TextView(this).apply {
-            text = "TEXT RECOGNITION"
-            setTextColor(Color.rgb(110, 231, 183))
-            textSize = 11f
-            setTypeface(typeface, android.graphics.Typeface.BOLD)
-            letterSpacing = 0.08f
+            text = "OCR  •  OFFLINE TEXT SCAN"
+            setTextColor(Color.rgb(110, 231, 183)); textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD); letterSpacing = 0.06f
         }
+        topRow.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
+        val ready = TextView(this).apply {
+            text = "PP-OCRv6"; textSize = 10f; setTextColor(Color.WHITE)
+            setPadding(dp(9), dp(5), dp(9), dp(5)); background = rounded(Color.rgb(30, 91, 83), 30)
+        }
+        topRow.addView(ready)
         ocrStatus = TextView(this).apply {
-            text = "Preparing offline OCR…"
-            setTextColor(Color.rgb(207, 218, 231))
-            textSize = 12f
-            setPadding(0, dp(4), 0, dp(8))
+            text = "Preparing OCR models…"; setTextColor(Color.rgb(203, 213, 225))
+            textSize = 12f; setPadding(0, dp(4), 0, dp(8))
         }
-        ocrButton = Button(this).apply {
-            text = "Scan detected region"
-            isAllCaps = false
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            background = rounded(Color.rgb(18, 137, 165), 14)
-            isEnabled = false
-            setOnClickListener {
-                if (ocrBusy.get()) return@setOnClickListener
-                captureOcrRequested.set(true)
-                ocrButton.isEnabled = false
-                ocrStatus.text = "Capturing the detected object / ID-card region…"
+        ocrButton = materialButton("Scan detected region", Color.rgb(13, 148, 136)) {
+            if (ocrBusy.get()) return@materialButton
+            if (!cameraStarted) {
+                ocrStatus.text = "Camera is not running. Open Live Testing first, or choose a photo."
+                return@materialButton
             }
+            captureOcrRequested.set(true)
+            ocrButton.isEnabled = false
+            ocrButton.text = "Waiting for camera frame…"
+            ocrStatus.text = "Capturing next frame. OCR still runs if YOLOE finds no object."
         }
+        val photoButton = materialButton("Choose photo", Color.rgb(51, 65, 85)) {
+            galleryOcrPicker.launch("image/*")
+        }
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actionRow.addView(ocrButton, LinearLayout.LayoutParams(0, dp(48), 1f))
+        actionRow.addView(View(this), LinearLayout.LayoutParams(dp(8), 1))
+        actionRow.addView(photoButton, LinearLayout.LayoutParams(dp(116), dp(48)))
         ocrText = EditText(this).apply {
-            hint = "Recognized text appears here. You can edit it before copying."
-            setHintTextColor(Color.rgb(151, 165, 184))
-            setTextColor(Color.WHITE)
-            textSize = 14f
-            minLines = 2
-            maxLines = 4
-            gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(12), dp(10), dp(12), dp(10))
-            background = rounded(Color.rgb(37, 50, 71), 12)
+            hint = "Recognized text appears here. Review and edit before copying."
+            setHintTextColor(Color.rgb(148, 163, 184)); setTextColor(Color.WHITE); textSize = 14f
+            minLines = 2; maxLines = 4; gravity = Gravity.TOP or Gravity.START
+            setPadding(dp(12), dp(10), dp(12), dp(10)); background = rounded(Color.rgb(30, 41, 59), 12)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
-        val copyButton = Button(this).apply {
-            text = "Copy text"
-            isAllCaps = false
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            background = rounded(Color.rgb(48, 65, 88), 14)
-            setOnClickListener {
-                val value = ocrText.text.toString()
-                if (value.isBlank()) {
-                    Toast.makeText(this@MainActivity, "There is no recognized text to copy.", Toast.LENGTH_SHORT).show()
-                } else {
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("PaddleOCR text", value))
-                    Toast.makeText(this@MainActivity, "Text copied. Open the form and paste.", Toast.LENGTH_SHORT).show()
-                }
+        val copyButton = materialButton("Copy recognized text", Color.rgb(51, 65, 85)) {
+            val value = ocrText.text.toString()
+            if (value.isBlank()) {
+                Toast.makeText(this@MainActivity, "There is no recognized text to copy.", Toast.LENGTH_SHORT).show()
+            } else {
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("PaddleOCR text", value))
+                Toast.makeText(this@MainActivity, "Text copied. Open the form and paste.", Toast.LENGTH_SHORT).show()
             }
         }
-        ocrPanel.addView(heading)
-        ocrPanel.addView(ocrStatus)
-        ocrPanel.addView(ocrButton, LinearLayout.LayoutParams(-1, dp(48)))
-        val editorParams = LinearLayout.LayoutParams(-1, dp(96))
-        editorParams.topMargin = dp(9)
+        ocrPanel.addView(topRow); ocrPanel.addView(ocrStatus); ocrPanel.addView(actionRow)
+        val editorParams = LinearLayout.LayoutParams(-1, dp(82)); editorParams.topMargin = dp(8)
         ocrPanel.addView(ocrText, editorParams)
-        val copyParams = LinearLayout.LayoutParams(-1, dp(44))
-        copyParams.topMargin = dp(7)
+        val copyParams = LinearLayout.LayoutParams(-1, dp(42)); copyParams.topMargin = dp(7)
         ocrPanel.addView(copyButton, copyParams)
-
         val params = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
         params.setMargins(dp(10), 0, dp(10), dp(76))
         root.addView(ocrPanel, params)
@@ -176,26 +195,31 @@ class MainActivity : ComponentActivity() {
     private fun initializeOcr() {
         lifecycleScope.launch {
             try {
-                ocrStatus.text = "Loading PaddleOCR detection and recognition models…"
-                if (!OpenCVUtils.init(this@MainActivity)) {
-                    throw IllegalStateException("OpenCV native runtime could not be loaded")
+                ocrStatus.text = "Checking offline OCR model files…"
+                val requiredAssets = listOf("models/det/inference.onnx", "models/rec/inference.onnx", "models/rec/inference.yml")
+                requiredAssets.forEach { asset ->
+                    assets.open(asset).use { input -> require(input.read() >= 0) { "Empty OCR asset: $asset" } }
                 }
+                if (!OpenCVUtils.init(this@MainActivity)) throw IllegalStateException("OpenCV native runtime could not be loaded")
+                ocrStatus.text = "Loading PP-OCRv6 tiny models…"
                 val engine = PaddleOCR.create(
                     context = this@MainActivity,
                     config = PaddleOCRConfig(
-                        detLimitSideLen = 1280,
-                        detLimitType = "max",
-                        detMaxSideLimit = 1280,
-                        recScoreThresh = 0.0f,
-                        recBatchSize = 1
+                        detLimitSideLen = 960, detLimitType = "max", detMaxSideLimit = 1280,
+                        detThresh = 0.25f, detBoxThresh = 0.45f, recScoreThresh = 0.0f, recBatchSize = 1
                     ),
-                    engineConfig = EngineConfig(numThreads = 3)
+                    engineConfig = EngineConfig(numThreads = 2),
+                    detModelAssetPath = "models/det/inference.onnx",
+                    recModelAssetPath = "models/rec/inference.onnx",
+                    recConfigAssetPath = "models/rec/inference.yml"
                 )
                 paddleOcr = engine
-                ocrStatus.text = "PaddleOCR ready • offline processing"
-                ocrButton.isEnabled = true
-            } catch (error: Exception) {
-                ocrStatus.text = "OCR model load failed: ${error.message ?: "unknown error"}"
+                ocrStatus.text = "Ready • offline OCR models loaded"
+                ocrButton.isEnabled = cameraStarted
+                ocrButton.text = "Scan detected region"
+            } catch (error: Throwable) {
+                paddleOcr = null
+                ocrStatus.text = "OCR unavailable: \${error.message ?: error.javaClass.simpleName}. Try reopening the app."
                 ocrButton.isEnabled = false
             }
         }
@@ -227,34 +251,47 @@ class MainActivity : ComponentActivity() {
                 .build()
             analysis.setAnalyzer(cameraExecutor) { frame ->
                 var ocrBitmap: Bitmap? = null
+                val frameWidth = frame.width
+                val frameHeight = frame.height
+                val frameRotation = frame.imageInfo.rotationDegrees
+                var detections: List<YoloeDetection> = emptyList()
+                var detectorError: Throwable? = null
                 try {
-                    val frameWidth = frame.width
-                    val frameHeight = frame.height
-                    val frameRotation = frame.imageInfo.rotationDegrees
-                    val results = detector?.detect(frame).orEmpty()
-                    if (captureOcrRequested.compareAndSet(true, false)) {
+                    // OCR must not depend on successful YOLOE inference.
+                    try {
+                        detections = detector?.detect(frame).orEmpty()
+                    } catch (error: Throwable) {
+                        detectorError = error
+                    }
+                    if (captureOcrRequested.getAndSet(false)) {
                         try {
                             val source = imageProxyToBitmap(frame)
-                            ocrBitmap = cropDetectedRegion(source, results, frameRotation)
-                        } catch (error: Exception) {
+                            ocrBitmap = cropDetectedRegion(source, detections, frameRotation)
+                        } catch (error: Throwable) {
                             runOnUiThread {
-                                ocrStatus.text = "Could not capture image: ${error.message ?: "conversion error"}"
-                                ocrButton.isEnabled = true
+                                ocrStatus.text = "Frame capture failed: \${error.message ?: error.javaClass.simpleName}"
+                                ocrButton.isEnabled = paddleOcr != null
+                                ocrButton.text = "Scan detected region"
                             }
                         }
                     }
                     overlay.post {
                         overlay.setFrameGeometry(frameWidth, frameHeight, frameRotation)
-                        overlay.setDetections(results)
-                        overlay.setStatus(if (results.isEmpty()) "Searching…" else "${results.size} object(s)")
+                        overlay.setDetections(detections)
+                        overlay.setStatus(when {
+                            detectorError != null -> "Detector error • OCR can scan full frame"
+                            detections.isEmpty() -> "No object detected • OCR can scan full frame"
+                            else -> "\${detections.size} object(s) detected"
+                        })
                     }
-                } catch (_: Exception) {
-                    overlay.post { overlay.setStatus("Inference error") }
+                } catch (error: Throwable) {
+                    overlay.post { overlay.setStatus("Camera pipeline error: \${error.message ?: "unknown"}") }
                 } finally {
                     frame.close()
                 }
                 ocrBitmap?.let { bitmap ->
-                    runOnUiThread { runOcr(bitmap) }
+                    val sourceLabel = if (detections.isEmpty()) "Camera frame • full image" else "YOLOE detected crop"
+                    runOnUiThread { runOcr(bitmap, sourceLabel) }
                 }
             }
             try {
@@ -357,39 +394,51 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun runOcr(bitmap: Bitmap) {
+    private fun decodeGalleryBitmap(uri: Uri): Bitmap {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+            ?: throw IllegalStateException("Cannot read selected image")
+        var sample = 1
+        val maxDimension = maxOf(bounds.outWidth, bounds.outHeight)
+        while (maxDimension / sample > 1800) sample *= 2
+        val options = BitmapFactory.Options().apply { inSampleSize = sample; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        return contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?: throw IllegalStateException("Selected image could not be decoded")
+    }
+
+    private fun runOcr(bitmap: Bitmap, sourceLabel: String = "Detected region") {
         val engine = paddleOcr
         if (engine == null) {
             bitmap.recycle()
-            ocrStatus.text = "OCR is not ready. Check model loading."
-            ocrButton.isEnabled = true
+            ocrStatus.text = "OCR model is not ready. Check the model status above."
+            ocrButton.isEnabled = cameraStarted
+            ocrButton.text = "Scan detected region"
             return
         }
         if (!ocrBusy.compareAndSet(false, true)) {
             bitmap.recycle()
-            ocrButton.isEnabled = true
+            ocrStatus.text = "OCR is already processing an image…"
             return
         }
-        ocrStatus.text = "Recognizing text on this detected region…"
+        ocrButton.isEnabled = false
+        ocrStatus.text = "Recognizing $sourceLabel…"
         lifecycleScope.launch {
             try {
                 val result = engine.recognize(bitmap)
-                val recognized = result.results
-                    .map { it.text.trim() }
-                    .filter { it.isNotEmpty() }
-                    .joinToString("\n")
+                val recognized = result.results.map { it.text.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
                 ocrText.setText(recognized)
                 ocrStatus.text = if (recognized.isBlank()) {
-                    "No readable text found. Move closer, improve lighting, and try again."
+                    "No text regions found • \${result.totalTimeMs} ms. Try a sharper, closer, well-lit image."
                 } else {
-                    "${result.lineCount} text line(s) • ${result.totalTimeMs} ms • edit or copy below"
+                    "\${result.lineCount} lines • \${result.detectionTimeMs} ms detect • \${result.recognitionTimeMs} ms recognize"
                 }
-            } catch (error: Exception) {
-                ocrStatus.text = "OCR failed: ${error.message ?: "unknown error"}"
+            } catch (error: Throwable) {
+                ocrStatus.text = "OCR failed: \${error.message ?: error.javaClass.simpleName}"
             } finally {
                 bitmap.recycle()
                 ocrBusy.set(false)
-                ocrButton.isEnabled = paddleOcr != null
+                ocrButton.isEnabled = cameraStarted && paddleOcr != null
+                ocrButton.text = "Scan detected region"
             }
         }
     }
