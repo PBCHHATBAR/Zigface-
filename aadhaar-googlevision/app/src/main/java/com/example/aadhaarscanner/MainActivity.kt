@@ -560,13 +560,12 @@ class MainActivity : ComponentActivity() {
             val detector = FaceDetector(rgb.width, rgb.height, 4)
             val faces = arrayOfNulls<FaceDetector.Face>(4)
             val count = detector.findFaces(rgb, faces)
-            if (count > 0 && faces[0] != null) {
+            (if (count > 0 && faces[0] != null) {
                 val face = faces[0]!!
                 val midpoint = PointF()
                 face.getMidPoint(midpoint)
                 val eye = max(12f, face.eyesDistance())
                 val cropWidth = eye * 3.3f
-                val cropHeight = eye * 4.2f
                 val left = (midpoint.x - cropWidth / 2f).roundToInt().coerceIn(0, rgb.width - 1)
                 val top = (midpoint.y - eye * 1.35f).roundToInt().coerceIn(0, rgb.height - 1)
                 val right = (midpoint.x + cropWidth / 2f).roundToInt().coerceIn(left + 1, rgb.width)
@@ -574,7 +573,7 @@ class MainActivity : ComponentActivity() {
                 Bitmap.createBitmap(card, left, top, right - left, bottom - top)
             } else {
                 Bitmap.createScaledBitmap(card, minOf(340, card.width), max(1, card.height * minOf(340, card.width) / card.width), true)
-            }.also {
+            }).also {
                 rgb.recycle()
                 if (even !== card) even.recycle()
             }
