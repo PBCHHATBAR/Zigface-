@@ -1,0 +1,3 @@
+-keepclasseswithmembernames class * { native <methods>; }
+-keep class com.example.idcard.IdRecordDatabase { *; }
+-keep class com.example.idcard.LocalVault { *; }
