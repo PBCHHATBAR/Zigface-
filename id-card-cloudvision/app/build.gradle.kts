@@ -11,8 +11,8 @@ android {
         applicationId = "com.example.idcard"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.0.0"
+        versionCode = 3
+        versionName = "3.0.0"
         ndk {
             abiFilters += setOf("arm64-v8a")
         }
@@ -25,6 +25,10 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    androidResources {
+        noCompress += "tflite"
     }
 
     packaging {
@@ -58,12 +62,9 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
 
-    // Bundled ML Kit models: on-device and available without downloading at first launch.
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation("com.google.mlkit:text-recognition-devanagari:16.0.1")
-
-    // Tesseract 5.5.1 native engine; Gujarati trained data is bundled by CI.
-    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
 
     testImplementation("junit:junit:4.13.2")
 }
