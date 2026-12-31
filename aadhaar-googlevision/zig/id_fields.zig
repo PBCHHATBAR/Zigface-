@@ -111,7 +111,7 @@ fn parseDateAfterLabel(input: []const u8, out: *Fixed) bool {
         const month = (@as(u32, input[i + 3] - '0') * 10) + @as(u32, input[i + 4] - '0');
         const year = (@as(u32, input[i + 6] - '0') * 1000) +
             (@as(u32, input[i + 7] - '0') * 100) +
-            (@as(u32, input[i + 8] - '0') * 10) + (input[i + 9] - '0');
+            (@as(u32, input[i + 8] - '0') * 10) + @as(u32, input[i + 9] - '0');
         if (month < 1 or month > 12 or day < 1 or year < 1900 or year > 2100) continue;
         const leap = (year % 4 == 0 and year % 100 != 0) or year % 400 == 0;
         const days = [_]u32{ 31, if (leap) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
