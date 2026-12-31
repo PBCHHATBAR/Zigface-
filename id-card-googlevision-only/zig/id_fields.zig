@@ -104,7 +104,7 @@ fn findDate(input: []const u8) []const u8 {
         "DATE OF BIRTH", "DOB", "જન્મ તારીખ", "જન્મતારીખ", "जन्म तिथि",
     };
     for (labels) |label| {
-        const source = if (label.len < 8 and label[0] < 0x80) upper else input;
+        const source = if (label[0] < 0x80) upper else input;
         if (std.mem.indexOf(u8, source, label)) |position| {
             const after_start = @min(input.len, position + label.len);
             const remaining = input[after_start..];
