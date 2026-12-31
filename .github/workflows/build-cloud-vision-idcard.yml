@@ -64,7 +64,7 @@ jobs:
           JNI_OBJ="$RUNNER_TEMP/jni_bridge.o"
           OUT="id-card-cloudvision/app/src/main/jniLibs/arm64-v8a/libidfields.so"
           mkdir -p "$(dirname "$OUT")"
-          zig build-obj id-card-cloudvision/zig/id_fields.zig -target aarch64-linux-android26 -O ReleaseFast -fPIC -femit-bin="$ZIG_OBJ"
+          zig build-obj id-card-cloudvision/zig/id_fields.zig -target aarch64-linux-android.26 -O ReleaseFast -fPIC -femit-bin="$ZIG_OBJ"
           "$CLANG" -O2 -fPIC -c id-card-cloudvision/zig/jni_bridge.c -o "$JNI_OBJ"
           "$CLANG" -shared -Wl,-soname,libidfields.so -o "$OUT" "$ZIG_OBJ" "$JNI_OBJ"
           test -s "$OUT"
