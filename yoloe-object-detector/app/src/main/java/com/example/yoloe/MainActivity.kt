@@ -211,7 +211,7 @@ class MainActivity : ComponentActivity() {
                 paddleOcr = engine
                 ocrStatus.text = "Ready • offline OCR models loaded"
                 ocrButton.isEnabled = cameraStarted
-                ocrButton.text = "Scan detected region"
+                ocrButton.text = "Capture & scan document"
             } catch (error: Throwable) {
                 paddleOcr = null
                 ocrStatus.text = "OCR unavailable: ${error.message ?: error.javaClass.simpleName}. Try reopening the app."
@@ -396,7 +396,7 @@ class MainActivity : ComponentActivity() {
             bitmap.recycle()
             ocrStatus.text = "OCR model is not ready. Check the model status above."
             ocrButton.isEnabled = cameraStarted && paddleOcr != null
-            ocrButton.text = "Scan detected region"
+            ocrButton.text = "Capture & scan document"
             return
         }
         if (!ocrBusy.compareAndSet(false, true)) {
@@ -422,7 +422,7 @@ class MainActivity : ComponentActivity() {
                 bitmap.recycle()
                 ocrBusy.set(false)
                 ocrButton.isEnabled = cameraStarted && paddleOcr != null
-                ocrButton.text = "Scan detected region"
+                ocrButton.text = "Capture & scan document"
             }
         }
     }
