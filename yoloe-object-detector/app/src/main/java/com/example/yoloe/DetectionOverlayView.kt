@@ -24,13 +24,44 @@ class DetectionOverlayView(context: Context) : View(context) {
     }
     private val statusPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
-        textSize = 14f * resources.displayMetrics.scaledDensity
+        textSize = 13f * resources.displayMetrics.scaledDensity
+        typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+    }
+    private val statusBackgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(224, 15, 23, 42)
+        style = Paint.Style.FILL
+    }
+    private val statusDotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(110, 231, 183)
+        style = Paint.Style.FILL
     }
     private var detections: List<YoloeDetection> = emptyList()
     private var sourceWidth = 0
     private var sourceHeight = 0
     private var rotation = 0
     private var status = "Starting camera…"
+    private fun dp(value: Float) = value * resources.displayMetrics.density
+
+    private fun drawStatusPill(canvas: Canvas) {
+        val maxWidth = (width - dp(28f)).coerceAtLeast(dp(100f))
+        val maxTextWidth = maxWidth - dp(48f)
+        var display = status
+        while (display.isNotEmpty() && statusPaint.measureText(display) > maxTextWidth) {
+            display = display.dropLast(2) + "…"
+        }
+        val height = dp(38f)
+        val textWidth = statusPaint.measureText(display)
+        val pillWidth = (textWidth + dp(48f)).coerceAtMost(maxWidth)
+        val rect = RectF(dp(12f), dp(12f), dp(12f) + pillWidth, dp(12f) + height)
+        canvas.drawRoundRect(rect, dp(14f), dp(14f), statusBackgroundPaint)
+        statusDotPaint.color = when {
+            status.contains("error", true) || status.contains("failed", true) -> Color.rgb(248, 113, 113)
+            status.contains("detected", true) && !status.contains("no object", true) -> Color.rgb(110, 231, 183)
+            else -> Color.rgb(250, 204, 21)
+        }
+        canvas.drawCircle(rect.left + dp(16f), rect.centerY(), dp(4f), statusDotPaint)
+        canvas.drawText(display, rect.left + dp(28f), rect.centerY() + statusPaint.textSize * 0.34f, statusPaint)
+    }
 
     fun setFrameGeometry(width: Int, height: Int, rotationDegrees: Int) {
         sourceWidth = width
@@ -55,7 +86,7 @@ class DetectionOverlayView(context: Context) : View(context) {
         val imageWidth = if (rotated) sourceHeight else sourceWidth
         val imageHeight = if (rotated) sourceWidth else sourceHeight
         if (imageWidth <= 0 || imageHeight <= 0) {
-            canvas.drawText(status, 18f, 34f, statusPaint)
+            drawStatusPill(canvas)
             return
         }
 
@@ -78,13 +109,13 @@ class DetectionOverlayView(context: Context) : View(context) {
                 left + coords[2] * drawWidth,
                 top + coords[3] * drawHeight
             )
-            canvas.drawRect(rect, boxPaint)
+            canvas.drawRoundRect(rect, dp(8f), dp(8f), boxPaint)
             val label = "${detection.label} ${(detection.confidence * 100).toInt()}%"
             val textWidth = labelPaint.measureText(label)
             val labelTop = (rect.top - 24f).coerceAtLeast(0f)
-            canvas.drawRect(rect.left, labelTop, rect.left + textWidth + 12f, labelTop + 23f, backgroundPaint)
+            canvas.drawRoundRect(RectF(rect.left, labelTop, rect.left + textWidth + 12f, labelTop + 23f), dp(7f), dp(7f), backgroundPaint)
             canvas.drawText(label, rect.left + 6f, labelTop + 17f, labelPaint)
         }
-        canvas.drawText(status, 18f, 30f, statusPaint)
+        drawStatusPill(canvas)
     }
 }
