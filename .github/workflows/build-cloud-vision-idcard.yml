@@ -63,7 +63,8 @@ jobs:
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
-          python -m pip install "ultralytics==8.3.0" "tensorflow-cpu==2.16.1" "huggingface-hub>=0.24.0"
+          python -m pip install --index-url https://download.pytorch.org/whl/cpu "torch==2.3.1" "torchvision==0.18.1"
+          python -m pip install "ultralytics==8.3.0" "tensorflow-cpu==2.16.1"
           python id-card-cloudvision/scripts/prepare_yolo_model.py
           test -s id-card-cloudvision/app/src/main/assets/models/id_card_yolo.tflite
           test -s id-card-cloudvision/app/src/main/assets/models/card_labels.json
