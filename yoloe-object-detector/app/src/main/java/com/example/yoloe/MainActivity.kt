@@ -219,7 +219,7 @@ class MainActivity : ComponentActivity() {
                 ocrButton.text = "Scan detected region"
             } catch (error: Throwable) {
                 paddleOcr = null
-                ocrStatus.text = "OCR unavailable: \${error.message ?: error.javaClass.simpleName}. Try reopening the app."
+                ocrStatus.text = "OCR unavailable: ${error.message ?: error.javaClass.simpleName}. Try reopening the app."
                 ocrButton.isEnabled = false
             }
         }
@@ -269,7 +269,7 @@ class MainActivity : ComponentActivity() {
                             ocrBitmap = cropDetectedRegion(source, detections, frameRotation)
                         } catch (error: Throwable) {
                             runOnUiThread {
-                                ocrStatus.text = "Frame capture failed: \${error.message ?: error.javaClass.simpleName}"
+                                ocrStatus.text = "Frame capture failed: ${error.message ?: error.javaClass.simpleName}"
                                 ocrButton.isEnabled = paddleOcr != null
                                 ocrButton.text = "Scan detected region"
                             }
@@ -281,11 +281,11 @@ class MainActivity : ComponentActivity() {
                         overlay.setStatus(when {
                             detectorError != null -> "Detector error • OCR can scan full frame"
                             detections.isEmpty() -> "No object detected • OCR can scan full frame"
-                            else -> "\${detections.size} object(s) detected"
+                            else -> "${detections.size} object(s) detected"
                         })
                     }
                 } catch (error: Throwable) {
-                    overlay.post { overlay.setStatus("Camera pipeline error: \${error.message ?: "unknown"}") }
+                    overlay.post { overlay.setStatus("Camera pipeline error: ${error.message ?: "unknown"}") }
                 } finally {
                     frame.close()
                 }
@@ -417,7 +417,7 @@ class MainActivity : ComponentActivity() {
         if (engine == null) {
             bitmap.recycle()
             ocrStatus.text = "OCR model is not ready. Check the model status above."
-            ocrButton.isEnabled = cameraStarted
+            ocrButton.isEnabled = cameraStarted && paddleOcr != null
             ocrButton.text = "Scan detected region"
             return
         }
@@ -434,12 +434,12 @@ class MainActivity : ComponentActivity() {
                 val recognized = result.results.map { it.text.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
                 ocrText.setText(recognized)
                 ocrStatus.text = if (recognized.isBlank()) {
-                    "No text regions found • \${result.totalTimeMs} ms. Try a sharper, closer, well-lit image."
+                    "No text regions found • ${result.totalTimeMs} ms. Try a sharper, closer, well-lit image."
                 } else {
-                    "\${result.lineCount} lines • \${result.detectionTimeMs} ms detect • \${result.recognitionTimeMs} ms recognize"
+                    "${result.lineCount} lines • ${result.detectionTimeMs} ms detect • ${result.recognitionTimeMs} ms recognize"
                 }
             } catch (error: Throwable) {
-                ocrStatus.text = "OCR failed: \${error.message ?: error.javaClass.simpleName}"
+                ocrStatus.text = "OCR failed: ${error.message ?: error.javaClass.simpleName}"
             } finally {
                 bitmap.recycle()
                 ocrBusy.set(false)
