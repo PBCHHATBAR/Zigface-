@@ -132,7 +132,13 @@ object IdFieldExtractor {
 
     private fun isNameCandidate(value: String): Boolean {
         if (value.length !in 3..64 || value.any { it.isDigit() }) return false
-        if (value.any { !(it.isLetter() || it.isWhitespace() || it in ".'()-") }) return false
+        if (value.any {
+                val category = Character.getType(it)
+                !(it.isLetter() || it.isWhitespace() || it in ".'()-" ||
+                    category == Character.NON_SPACING_MARK.toInt() ||
+                    category == Character.COMBINING_SPACING_MARK.toInt() ||
+                    category == Character.ENCLOSING_MARK.toInt())
+            }) return false
         val letters = value.count { it.isLetter() }
         if (letters < 3) return false
 
