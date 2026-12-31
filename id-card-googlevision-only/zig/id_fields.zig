@@ -78,7 +78,7 @@ fn parseNumber(s: []const u8) ?u32 {
     for (s) |c| { if (!digit(c)) return null; n = n * 10 + c - '0'; }
     return n;
 }
-fn findDate(input: []const u8) []const u8 {
+fn findDateIn(input: []const u8) []const u8 {
     if (input.len < 10) return "";
     var i: usize = 0;
     while (i + 10 <= input.len) : (i += 1) {
@@ -89,7 +89,37 @@ fn findDate(input: []const u8) []const u8 {
         const day = parseNumber(input[i .. i + 2]) orelse continue;
         const month = parseNumber(input[i + 3 .. i + 5]) orelse continue;
         const year = parseNumber(input[i + 6 .. i + 10]) orelse continue;
-        if (validDate(day, month, year)) return input[i .. i + 10];
+        if (validDate(day, month, year)) {
+            return std.heap.page_allocator.dupe(u8, input[i .. i + 10]) catch "";
+        }
+    }
+    return "";
+}
+fn findDate(input: []const u8) []const u8 {
+    var uppercase: [16384]u8 = undefined;
+    const n = @min(input.len, uppercase.len);
+    for (0..n) |i| uppercase[i] = upperByte(input[i]);
+    const upper = uppercase[0..n];
+    const labels = [_][]const u8{
+        "DATE OF BIRTH", "DOB", "જન્મ તારીખ", "જન્મતારીખ", "जन्म तिथि",
+    };
+    for (labels) |label| {
+        const source = if (label.len < 8 and label[0] < 0x80) upper else input;
+        if (std.mem.indexOf(u8, source, label)) |position| {
+            const after_start = @min(input.len, position + label.len);
+            const remaining = input[after_start..];
+            const scan_len = @min(remaining.len, 100);
+            const scan = remaining[0..scan_len];
+            if (std.mem.indexOfScalar(u8, scan, '\n')) |newline| {
+                const second = scan[newline + 1 ..];
+                const second_len = if (std.mem.indexOfScalar(u8, second, '\n')) |next| next else second.len;
+                const joined = std.fmt.allocPrint(std.heap.page_allocator, "{s} {s}", .{
+                    scan[0..newline], second[0..second_len],
+                }) catch return "";
+                return findDateIn(joined);
+            }
+            return findDateIn(scan);
+        }
     }
     return "";
 }
@@ -112,7 +142,7 @@ fn collectName(input: []const u8) []const u8 {
         const line = trim(raw);
         if (line.len < 2 or line.len > 90) continue;
         if (lineLabel(line, &.{ "Name", "NAME", "નામ", "नाम" })) |tail| {
-            if (tail.len >= 2) return tail;
+            if (tail.len >= 2) return std.heap.page_allocator.dupe(u8, tail) catch "";
         }
     }
     return "";
