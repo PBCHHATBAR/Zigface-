@@ -72,7 +72,7 @@ fn parseNumber(input: []const u8, out: *Fixed) bool {
                 separators = 0;
                 cursor += 1;
             } else if (count > 0 and separators == 0 and
-                (input[cursor] == ' ' or input[cursor] == '-' or input[cursor] == '\t'))
+                (input[cursor] == ' ' or input[cursor] == '-' or input[cursor] == '\t' or input[cursor] == '\n' or input[cursor] == '\r'))
             {
                 separators = 1;
                 cursor += 1;
@@ -159,11 +159,14 @@ fn getAddress(input: []const u8, out: *Fixed) void {
             if (collecting and count > 0) break;
             continue;
         }
-        const is_relation = std.mem.startsWith(u8, line, "C/O") or
-            std.mem.startsWith(u8, line, "S/O") or
-            std.mem.startsWith(u8, line, "D/O") or
-            std.mem.startsWith(u8, line, "W/O");
-        const address_at = std.mem.indexOf(u8, line, "ADDRESS");
+        var line_upper_buf: [512]u8 = undefined;
+        const n = upperAscii(line, &line_upper_buf);
+        const line_upper = line_upper_buf[0..n];
+        const is_relation = std.mem.startsWith(u8, line_upper, "C/O") or
+            std.mem.startsWith(u8, line_upper, "S/O") or
+            std.mem.startsWith(u8, line_upper, "D/O") or
+            std.mem.startsWith(u8, line_upper, "W/O");
+        const address_at = std.mem.indexOf(u8, line_upper, "ADDRESS");
         const gu_address_at = std.mem.indexOf(u8, line, "સરનામું");
         const hi_address_at = std.mem.indexOf(u8, line, "पता");
         if (!collecting and (is_relation or address_at != null or gu_address_at != null or hi_address_at != null)) {
@@ -171,8 +174,7 @@ fn getAddress(input: []const u8, out: *Fixed) void {
             if (is_relation) {
                 out.append(line);
             } else if (address_at) |at| {
-                const tail = line[@min(line.len, at + "ADDRESS".len)..];
-                out.append(tail);
+                out.append(line[@min(line.len, at + "ADDRESS".len)..]);
             } else if (gu_address_at) |at| {
                 out.append(line[@min(line.len, at + "સરનામું".len)..]);
             } else if (hi_address_at) |at| {
@@ -182,11 +184,8 @@ fn getAddress(input: []const u8, out: *Fixed) void {
             continue;
         }
         if (collecting) {
-            var upper_buf: [256]u8 = undefined;
-            const n = upperAscii(line, &upper_buf);
-            const u = upper_buf[0..n];
-            if (has(u, "SIGNATURE") or has(u, "AADHAAR") or has(u, "UIDAI") or
-                has(u, "HELP") or has(u, "WWW.") or has(u, "VID")) break;
+            if (has(line_upper, "SIGNATURE") or has(line_upper, "AADHAAR") or has(line_upper, "UIDAI") or
+                has(line_upper, "HELP") or has(line_upper, "WWW.") or has(line_upper, "VID")) break;
             if (line.len <= 120 and count < 8) {
                 out.append(line);
                 count += 1;
@@ -216,7 +215,7 @@ fn parse(input: []const u8) Fields {
         fields.valid_number = parseNumber(input, &fields.number);
     }
 
-    _ = parseDateAfterLabel(input, &fields.dob);
+    _ = parseDateAfterLabel(upper, &fields.dob);
     if (has(upper, "FEMALE") or has(input, "સ્ત્રી") or has(input, "महिला")) {
         fields.gender.set("Female");
     } else if (has(upper, "TRANSGENDER") or has(input, "અન્ય")) {
