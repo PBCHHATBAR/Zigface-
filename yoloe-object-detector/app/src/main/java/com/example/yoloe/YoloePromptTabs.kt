@@ -18,6 +18,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.chip.Chip
+import com.google.android.material.chip.ChipGroup
 import java.io.File
 
 /** Material-inspired prompt workspace. Saving prompts/references does not train the model. */
@@ -32,6 +35,7 @@ class YoloePromptTabs private constructor(
     private lateinit var promptScroll: ScrollView
     private lateinit var statusText: TextView
     private lateinit var labelText: TextView
+    private lateinit var modelChips: ChipGroup
     private lateinit var promptList: LinearLayout
     private lateinit var trainingTab: TextView
     private lateinit var testingTab: TextView
@@ -55,8 +59,19 @@ class YoloePromptTabs private constructor(
         setPadding(dp(2),dp(4),dp(2),dp(4))
     }
     private fun card()=LinearLayout(activity).apply {
-        orientation=LinearLayout.VERTICAL;background=shape(surface,20);setPadding(dp(16),dp(14),dp(16),dp(14));elevation=dp(2).toFloat()
+        orientation=LinearLayout.VERTICAL
+        setPadding(dp(16),dp(14),dp(16),dp(14))
     }
+    private fun cardShell(content: LinearLayout, color: Int = surface): MaterialCardView =
+        MaterialCardView(activity).apply {
+            radius=dp(20).toFloat()
+            cardElevation=dp(2).toFloat()
+            strokeWidth=dp(1)
+            strokeColor=Color.rgb(49,64,85)
+            setCardBackgroundColor(color)
+            useCompatPadding=false
+            addView(content)
+        }
     private fun gap(parent:LinearLayout,h:Int=12){parent.addView(View(activity),LinearLayout.LayoutParams(1,dp(h)))}
     private fun action(s:String,primary:Boolean=true,click:()->Unit)=MaterialButton(activity).apply {
         text=s; textSize=14f; isAllCaps=false; setTextColor(Color.WHITE)
@@ -97,26 +112,32 @@ class YoloePromptTabs private constructor(
         visual.addView(action("＋  Choose reference image"){imagePicker.launch("image/*")})
         gap(visual,5)
         visual.addView(label("Stored locally only. Live visual-prompt matching is not implemented in this NCNN build.",12f,false,muted))
-        content.addView(visual)
+        content.addView(cardShell(visual))
 
         gap(content)
         val model=card()
         model.addView(label("MODEL LABELS",12f,true,green))
         model.addView(label("Classes currently available for detection.",13f,false,muted))
-        labelText=label("Checking bundled model…",13f);gap(model,5);model.addView(labelText)
-        content.addView(model)
+        labelText=label("Checking bundled model…",13f)
+        modelChips=ChipGroup(activity).apply {
+            isSingleSelection=false
+            chipSpacingHorizontal=dp(6)
+            chipSpacingVertical=dp(5)
+        }
+        gap(model,5);model.addView(labelText);model.addView(modelChips)
+        content.addView(cardShell(model))
 
         gap(content)
         val saved=card()
         saved.addView(label("SAVED PROMPTS",12f,true,green))
         saved.addView(label("Tap any item to load it into the editor.",13f,false,muted))
         promptList=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL};saved.addView(promptList)
-        content.addView(saved)
+        content.addView(cardShell(saved))
 
         gap(content)
         val note=card().apply{background=shape(Color.rgb(20,57,58),16)}
         statusText=label("Saving a prompt does not train YOLOE. New classes require a model export and APK rebuild.",12f,false,green)
-        note.addView(statusText);content.addView(note)
+        note.addView(statusText);content.addView(cardShell(note,Color.rgb(20,57,58)))
 
         val nav=LinearLayout(activity).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER;background=shape(Color.rgb(20,29,45),0);setPadding(dp(10),dp(7),dp(10),dp(7));elevation=dp(12).toFloat()}
         trainingTab=navItem("Prompt Studio"){showTraining(scroll)}
@@ -135,7 +156,26 @@ class YoloePromptTabs private constructor(
     private fun updateNav(){trainingTab.background=shape(if(!isTesting)accent else raised,16);testingTab.background=shape(if(isTesting)accent else raised,16)}
     private fun updateModelLabels(){
         val labels=detectorProvider()?.classLabels.orEmpty()
-        labelText.text=if(labels.isEmpty())"Model not loaded. Check the bundled NCNN model." else labels.joinToString("   •   ")
+        modelChips.removeAllViews()
+        if(labels.isEmpty()) {
+            labelText.text="Model not loaded. Check the bundled NCNN model."
+            return
+        }
+        labelText.text="Tap a supported class to create its prompt."
+        labels.forEach { className ->
+            val chip=Chip(activity).apply {
+                text=className
+                isCheckable=false
+                isClickable=true
+                setTextColor(Color.WHITE)
+                chipBackgroundColor=ColorStateList.valueOf(raised)
+                setOnClickListener {
+                    promptInput.setText(className)
+                    promptInput.setSelection(className.length)
+                }
+            }
+            modelChips.addView(chip)
+        }
     }
     private fun savedTextPrompts()=(prefs.getStringSet("text_prompts",emptySet())?:emptySet()).toMutableSet()
     private fun saveTextPrompt(){
