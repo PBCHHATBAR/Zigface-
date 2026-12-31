@@ -12,6 +12,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var statusText: TextView
     private lateinit var gatewayUrl: EditText
     private lateinit var gatewayToken: EditText
+    private lateinit var uploadConsent: CheckBox
     private lateinit var scannerScreen: ScrollView
     private lateinit var recordsScreen: ScrollView
     private lateinit var recordsColumn: LinearLayout
@@ -150,6 +152,12 @@ class MainActivity : ComponentActivity() {
         gatewayUrl = addInput(column, "HTTPS gateway URL", "https://your-cloud-run.run.app")
         gatewayUrl.setText(getSharedPreferences(PREFS, MODE_PRIVATE).getString("gateway_url", ""))
         gatewayToken = addInput(column, "Access token", "Gateway bearer token", password = true)
+        uploadConsent = CheckBox(this).apply {
+            text = "I consent to upload this cropped Aadhaar card image to Google Cloud Vision for OCR."
+            textSize = 11f
+            setTextColor(0xFF475569.toInt())
+        }
+        column.addView(uploadConsent, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
 
         addText(column, "REVIEW OCR FIELDS", 11f, 0xFF64748B.toInt(), true, 22)
         addInput(column, "Full name", "Name printed on front")
@@ -269,6 +277,10 @@ class MainActivity : ComponentActivity() {
             showStatus("Enter the HTTPS Cloud Vision gateway URL and access token.")
             return
         }
+        if (!uploadConsent.isChecked) {
+            showStatus("Consent is required before uploading the cropped card image for OCR.")
+            return
+        }
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("gateway_url", endpoint).apply()
         val side = selectedSide
         captureButton.isEnabled = false
@@ -310,11 +322,13 @@ class MainActivity : ComponentActivity() {
                                 showStatus("Back OCR complete. Only the address field was updated.")
                             }
                             captureButton.isEnabled = true
+                            uploadConsent.isChecked = false
                         }
                     } catch (error: Exception) {
                         runOnUiThread {
                             showStatus(error.message ?: "Scan failed. Please retry.")
                             captureButton.isEnabled = true
+                            uploadConsent.isChecked = false
                         }
                     } finally {
                         crop?.recycle()
@@ -326,6 +340,7 @@ class MainActivity : ComponentActivity() {
                     runOnUiThread {
                         showStatus("Capture failed: " + (exception.message ?: "Camera error"))
                         captureButton.isEnabled = true
+                        uploadConsent.isChecked = false
                     }
                 }
             }
