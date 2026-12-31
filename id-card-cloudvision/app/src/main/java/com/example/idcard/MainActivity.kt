@@ -25,6 +25,7 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.exifinterface.media.ExifInterface
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -176,6 +177,7 @@ class MainActivity : Activity() {
                 val provider = providerFuture.get()
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                 val capture = ImageCapture.Builder()
+                    .setTargetRotation(previewView.display.rotation)
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .setJpegQuality(88)
                     .build()
@@ -262,9 +264,23 @@ class MainActivity : Activity() {
             inSampleSize = sample
             inPreferredConfig = Bitmap.Config.RGB_565
         }) ?: throw IllegalStateException("Could not decode captured image.")
+        val exif = ExifInterface(file.absolutePath)
+        val orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+        val rotation = when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+            else -> 0f
+        }
+        val upright = if (rotation != 0f) {
+            val matrix = android.graphics.Matrix().apply { postRotate(rotation) }
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true).also {
+                if (it !== bitmap) bitmap.recycle()
+            }
+        } else bitmap
         val bytes = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, 86, bytes)
-        bitmap.recycle()
+        upright.compress(Bitmap.CompressFormat.JPEG, 86, bytes)
+        upright.recycle()
         if (bytes.size() > 5 * 1024 * 1024) {
             throw IllegalStateException("Image is larger than 5 MB. Move closer to the card and retry.")
         }
