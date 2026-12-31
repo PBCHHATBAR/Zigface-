@@ -443,3 +443,9 @@ test "longer number is not truncated to an Aadhaar number" {
     try std.testing.expectEqualStrings("UNKNOWN", fields.document_type);
     try std.testing.expectEqualStrings("", fields.id_number.slice());
 }
+
+test "relation-prefixed reverse side is address and not holder name" {
+    const fields = parseText("C/O RAMESH PATEL\\n12 SHIV NAGAR, RAJKOT\\nGUJARAT 360001");
+    try std.testing.expect(fields.full_name.empty());
+    try std.testing.expect(std.mem.indexOf(u8, fields.address.slice(), "RAMESH PATEL") != null);
+}
