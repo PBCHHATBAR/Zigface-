@@ -175,12 +175,13 @@ class MainActivity : Activity() {
             try {
                 val provider = providerFuture.get()
                 val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
-                imageCapture = ImageCapture.Builder()
+                val capture = ImageCapture.Builder()
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .setJpegQuality(88)
                     .build()
+                imageCapture = capture
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
+                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
                 statusText.text = "Ready — align the card inside the guide."
             } catch (error: Exception) {
                 statusText.text = "Camera error: " + (error.message ?: "Unable to start camera")
