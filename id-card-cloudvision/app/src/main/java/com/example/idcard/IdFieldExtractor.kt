@@ -128,9 +128,9 @@ object IdFieldExtractor {
                 isNameCandidate(lines[index + 1]) && !isRelationNameLine(lines[index + 1])
             ) return lines[index + 1]
         }
-        // On an address-labelled reverse side, never guess a person's name from
-        // city, district or state lines such as "GUJARAT" or "RAJKOT".
-        if (lines.any { addressLabelPattern.matches(it) }) return ""
+        // On a reverse side, relation markers (C/O, S/O, D/O, W/O) or an
+        // explicit address label mean unlabelled city/state lines are not names.
+        if (lines.any { addressLabelPattern.matches(it) || isRelationNameLine(it) }) return ""
         return lines.firstOrNull { isNameCandidate(it) && !isRelationNameLine(it) } ?: ""
     }
 
