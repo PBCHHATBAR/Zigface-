@@ -325,10 +325,12 @@ class MainActivity : ComponentActivity() {
                 var cardBitmap: Bitmap? = null
                 try {
                     runOnUiThread { statusText.text = "Detecting ID card with YOLO nano…" }
-                    fullBitmap = decodeUprightBitmap(photoFile)
+                    val capturedBitmap = decodeUprightBitmap(photoFile)
+                    fullBitmap = capturedBitmap
                     val detector = cardDetector ?: YoloCardDetector(this@MainActivity).also { cardDetector = it }
-                    cardBitmap = detector.detectAndCrop(fullBitmap)
+                    val detectedCard = detector.detectAndCrop(capturedBitmap)
                         ?: throw IllegalStateException("No ID card detected. Move the full card into view and retry.")
+                    cardBitmap = detectedCard
 
                     runOnUiThread {
                         statusText.text = if (isOnline) {
@@ -338,9 +340,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     val recognised = if (isOnline) {
-                        recognizeOnline(cardBitmap, gatewayUrl, gatewayToken)
+                        recognizeOnline(detectedCard, gatewayUrl, gatewayToken)
                     } else {
-                        recognizeOffline(cardBitmap)
+                        recognizeOffline(detectedCard)
                     }
                     if (recognised.isBlank()) {
                         throw IllegalStateException("No readable text found on the detected card. Improve focus and lighting.")
