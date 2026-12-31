@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shutil
 import urllib.request
 from pathlib import Path
 
@@ -32,7 +33,9 @@ def normalize_names(raw_names) -> list[str]:
 
 def main() -> None:
     APP_ASSETS.mkdir(parents=True, exist_ok=True)
-    weights_path = APP_ASSETS / "id_card_yolo_source.pt"
+    cache_dir = PROJECT / ".cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    weights_path = cache_dir / "id_card_yolo_source.pt"
     if not weights_path.exists() or weights_path.stat().st_size < 500_000:
         print("Downloading pinned ID-card detector:", WEIGHTS_URL)
         urllib.request.urlretrieve(WEIGHTS_URL, weights_path)
@@ -110,6 +113,10 @@ def main() -> None:
     (APP_ASSETS / "card_labels.json").write_text(
         json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
     )
+    # Keep build-only checkpoints and SavedModel export directories out of APK assets.
+    weights_path.unlink(missing_ok=True)
+    if exported.is_dir():
+        shutil.rmtree(exported, ignore_errors=True)
     print("Bundled YOLO model bytes:", model_destination.stat().st_size)
 
 
