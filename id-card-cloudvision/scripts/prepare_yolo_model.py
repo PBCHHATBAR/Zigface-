@@ -94,6 +94,7 @@ def main() -> None:
         exported_path.replace(model_destination)
 
     try:
+        import numpy as np
         import tensorflow as tf
 
         interpreter = tf.lite.Interpreter(model_path=str(model_destination))
@@ -102,16 +103,22 @@ def main() -> None:
         output_details = interpreter.get_output_details()
         input_shape = [int(value) for value in input_details[0]["shape"]]
         output_shape = [int(value) for value in output_details[0]["shape"]]
-        input_dtype = str(input_details[0]["dtype"])
-        output_dtype = str(output_details[0]["dtype"])
+        # TensorFlow returns NumPy scalar classes (for example
+        # <class 'numpy.float32'>), not the literal string "float32".
+        # Normalize both values as NumPy dtypes before validating them.
+        input_dtype = np.dtype(input_details[0]["dtype"])
+        output_dtype = np.dtype(output_details[0]["dtype"])
 
-        print("TFLite input:", input_shape, input_dtype)
-        print("TFLite output:", output_shape, output_dtype)
+        print("TFLite input:", input_shape, input_dtype.name)
+        print("TFLite output:", output_shape, output_dtype.name)
 
         if input_shape != [1, INPUT_SIZE, INPUT_SIZE, 3]:
             raise RuntimeError(f"Unexpected TFLite input dimensions: {input_shape}")
-        if input_dtype != "float32" or output_dtype != "float32":
-            raise RuntimeError("Android detector expects float32 input and output.")
+        if input_dtype != np.dtype("float32") or output_dtype != np.dtype("float32"):
+            raise RuntimeError(
+                "Android detector expects float32 input and output; "
+                f"received input={input_dtype.name}, output={output_dtype.name}."
+            )
         if len(output_shape) != 3 or output_shape[0] != 1:
             raise RuntimeError(f"Unexpected YOLO output tensor shape: {output_shape}")
         if output_shape[1] != 4 + len(names) and output_shape[2] != 4 + len(names):
