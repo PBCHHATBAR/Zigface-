@@ -13,8 +13,6 @@ import android.graphics.Matrix
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.os.Build
 import android.view.Gravity
 import android.view.View
@@ -29,6 +27,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -43,13 +42,13 @@ import com.paddle.ocr.util.OpenCVUtils
 import kotlinx.coroutines.launch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
     private lateinit var previewView: PreviewView
     private lateinit var overlay: DetectionOverlayView
     private lateinit var cameraExecutor: ExecutorService
     private var cameraProvider: ProcessCameraProvider? = null
+    private var imageCapture: ImageCapture? = null
     private var detector: YoloeNcnn? = null
     private var paddleOcr: PaddleOCR? = null
     private var cameraStarted = false
@@ -59,16 +58,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var ocrStatus: TextView
     private lateinit var ocrText: EditText
     private lateinit var galleryOcrPicker: ActivityResultLauncher<String>
-    private val captureOcrRequested = AtomicBoolean(false)
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private val captureTimeout = Runnable {
-        if (captureOcrRequested.compareAndSet(true, false)) {
-            ocrStatus.text = "No camera frame arrived. Keep Live Testing open and try Scan again, or choose a photo."
-            ocrButton.isEnabled = cameraStarted && paddleOcr != null
-            ocrButton.text = "Scan detected region"
-        }
-    }
-    private val ocrBusy = AtomicBoolean(false)
+    private val ocrBusy = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val cameraPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -86,7 +76,7 @@ class MainActivity : ComponentActivity() {
                 } catch (error: Throwable) {
                     ocrStatus.text = "Could not open image: ${error.message ?: "unknown error"}"
                     ocrButton.isEnabled = cameraStarted && paddleOcr != null
-                    ocrButton.text = "Scan detected region"
+                    ocrButton.text = "Capture & scan document"
                 }
             }
         }
@@ -157,18 +147,8 @@ class MainActivity : ComponentActivity() {
             text = "Preparing OCR models…"; setTextColor(Color.rgb(203, 213, 225))
             textSize = 12f; setPadding(0, dp(4), 0, dp(8))
         }
-        ocrButton = materialButton("Scan detected region", Color.rgb(13, 148, 136)) {
-            if (ocrBusy.get()) return@materialButton
-            if (!cameraStarted) {
-                ocrStatus.text = "Camera is not running. Open Live Testing first, or choose a photo."
-                return@materialButton
-            }
-            captureOcrRequested.set(true)
-            mainHandler.removeCallbacks(captureTimeout)
-            mainHandler.postDelayed(captureTimeout, 5000L)
-            ocrButton.isEnabled = false
-            ocrButton.text = "Capturing…"
-            ocrStatus.text = "Request sent. Taking the next camera frame for OCR."
+        ocrButton = materialButton("Capture & scan document", Color.rgb(13, 148, 136)) {
+            captureCameraPhotoForOcr()
         }
         val photoButton = materialButton("Choose photo", Color.rgb(51, 65, 85)) {
             galleryOcrPicker.launch("image/*")
@@ -260,53 +240,26 @@ class MainActivity : ComponentActivity() {
             val preview = Preview.Builder().build().also {
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
+            val capture = ImageCapture.Builder()
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                .setJpegQuality(94)
+                .build()
+            imageCapture = capture
             val analysis = ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis.setAnalyzer(cameraExecutor) { frame ->
-                var ocrBitmap: Bitmap? = null
-                val frameWidth = frame.width
-                val frameHeight = frame.height
-                val frameRotation = frame.imageInfo.rotationDegrees
-                var detections: List<YoloeDetection> = emptyList()
-                var detectorError: Throwable? = null
                 try {
-                    // OCR must not depend on successful YOLOE inference.
-                    try {
-                        detections = detector?.detect(frame).orEmpty()
-                    } catch (error: Throwable) {
-                        detectorError = error
-                    }
-                    if (captureOcrRequested.getAndSet(false)) {
-                        mainHandler.removeCallbacks(captureTimeout)
-                        try {
-                            val source = imageProxyToBitmap(frame)
-                            ocrBitmap = cropDetectedRegion(source, detections, frameRotation)
-                        } catch (error: Throwable) {
-                            runOnUiThread {
-                                ocrStatus.text = "Frame capture failed: ${error.message ?: error.javaClass.simpleName}"
-                                ocrButton.isEnabled = cameraStarted && paddleOcr != null
-                                ocrButton.text = "Scan detected region"
-                            }
-                        }
-                    }
+                    val detections = detector?.detect(frame).orEmpty()
                     overlay.post {
-                        overlay.setFrameGeometry(frameWidth, frameHeight, frameRotation)
+                        overlay.setFrameGeometry(frame.width, frame.height, frame.imageInfo.rotationDegrees)
                         overlay.setDetections(detections)
-                        overlay.setStatus(when {
-                            detectorError != null -> "Detector error • OCR can scan full frame"
-                            detections.isEmpty() -> "No object detected • OCR can scan full frame"
-                            else -> "${detections.size} object(s) detected"
-                        })
+                        overlay.setStatus(if (detections.isEmpty()) "Aim at a document • ready to scan" else "${detections.size} object(s) detected")
                     }
                 } catch (error: Throwable) {
-                    overlay.post { overlay.setStatus("Camera pipeline error: ${error.message ?: "unknown"}") }
+                    overlay.post { overlay.setStatus("Detector error: ${error.message ?: "unknown"}") }
                 } finally {
                     frame.close()
-                }
-                ocrBitmap?.let { bitmap ->
-                    val sourceLabel = if (detections.isEmpty()) "Camera frame • full image" else "YOLOE detected crop"
-                    runOnUiThread { runOcr(bitmap, sourceLabel) }
                 }
             }
             try {
@@ -315,10 +268,11 @@ class MainActivity : ComponentActivity() {
                     this,
                     CameraSelector.DEFAULT_BACK_CAMERA,
                     preview,
-                    analysis
+                    analysis,
+                    capture
                 )
                 cameraStarted = true
-                ocrButton.isEnabled = paddleOcr != null
+                ocrButton.isEnabled = imageCapture != null && paddleOcr != null
                 if (paddleOcr == null) {
                     ocrStatus.text = "Camera ready • waiting for OCR model initialization"
                 } else {
@@ -330,104 +284,9 @@ class MainActivity : ComponentActivity() {
         }, ContextCompat.getMainExecutor(this))
     }
 
-    /** Converts only the requested still frame from CameraX YUV_420_888 to RGB. */
-    private fun imageProxyToBitmap(image: ImageProxy): Bitmap {
-        val width = image.width
-        val height = image.height
-        val planes = image.planes
-        require(planes.size >= 3) { "Camera frame is not YUV_420_888" }
-        val yBuffer = planes[0].buffer.duplicate()
-        val uBuffer = planes[1].buffer.duplicate()
-        val vBuffer = planes[2].buffer.duplicate()
-        val yBase = yBuffer.position()
-        val uBase = uBuffer.position()
-        val vBase = vBuffer.position()
-        val yRowStride = planes[0].rowStride
-        val uRowStride = planes[1].rowStride
-        val vRowStride = planes[2].rowStride
-        val yPixelStride = planes[0].pixelStride
-        val uPixelStride = planes[1].pixelStride
-        val vPixelStride = planes[2].pixelStride
-        val pixels = IntArray(width * height)
-
-        for (row in 0 until height) {
-            val yRow = yBase + row * yRowStride
-            val uRow = uBase + (row shr 1) * uRowStride
-            val vRow = vBase + (row shr 1) * vRowStride
-            for (col in 0 until width) {
-                val yValue = (yBuffer.get(yRow + col * yPixelStride).toInt() and 0xff) - 16
-                val uValue = (uBuffer.get(uRow + (col shr 1) * uPixelStride).toInt() and 0xff) - 128
-                val vValue = (vBuffer.get(vRow + (col shr 1) * vPixelStride).toInt() and 0xff) - 128
-                val y1192 = maxOf(0, yValue) * 1192
-                val red = ((y1192 + 1634 * vValue) shr 10).coerceIn(0, 255)
-                val green = ((y1192 - 833 * vValue - 400 * uValue) shr 10).coerceIn(0, 255)
-                val blue = ((y1192 + 2066 * uValue) shr 10).coerceIn(0, 255)
-                pixels[row * width + col] = Color.rgb(red, green, blue)
-            }
-        }
-        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
-    }
-
-    /**
-     * YOLOE coordinates are normalized in the unrotated source frame. Rotate the
-     * bitmap and apply the same coordinate transform used by DetectionOverlayView.
-     * The highest-scoring card/ID detection is preferred; otherwise use the best box.
-     */
-    private fun cropDetectedRegion(
-        source: Bitmap,
-        detections: List<YoloeDetection>,
-        rotation: Int
-    ): Bitmap {
-        val upright = if (rotation == 0) {
-            source
-        } else {
-            val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
-            Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-                .also { source.recycle() }
-        }
-        val selected = detections.maxByOrNull { detection ->
-            val label = detection.label.lowercase()
-            val documentPriority = if (
-                listOf(
-                    "card", "idcard", "aadhaar", "aadhar", "identity",
-                    "passport", "document", "voter", "pan", "license", "licence"
-                ).any(label::contains)
-            ) 1f else 0f
-            documentPriority + detection.confidence
-        }
-        if (selected == null) return upright
-
-        val coords = when (rotation) {
-            90 -> floatArrayOf(1f - selected.y2, selected.x1, 1f - selected.y1, selected.x2)
-            180 -> floatArrayOf(1f - selected.x2, 1f - selected.y2, 1f - selected.x1, 1f - selected.y1)
-            270 -> floatArrayOf(selected.y1, 1f - selected.x2, selected.y2, 1f - selected.x1)
-            else -> floatArrayOf(selected.x1, selected.y1, selected.x2, selected.y2)
-        }
-        // A prompt label can be correct while its box only covers a face/photo.
-        // Use the full frame unless the candidate box resembles a complete landscape card.
-        val boxWidth = (coords[2] - coords[0]).coerceAtLeast(0f)
-        val boxHeight = (coords[3] - coords[1]).coerceAtLeast(0f)
-        val boxArea = boxWidth * boxHeight
-        val boxAspect = if (boxHeight > 0f) {
-            boxWidth * upright.width / (boxHeight * upright.height)
-        } else 0f
-        val looksLikeWholeDocument = boxArea >= 0.08f && boxAspect in 1.15f..2.20f
-        if (!looksLikeWholeDocument) return upright
-
-        val marginX = (upright.width * 0.035f).toInt()
-        val marginY = (upright.height * 0.035f).toInt()
-        val left = ((coords[0] * upright.width).toInt() - marginX).coerceIn(0, upright.width - 1)
-        val top = ((coords[1] * upright.height).toInt() - marginY).coerceIn(0, upright.height - 1)
-        val right = ((coords[2] * upright.width).toInt() + marginX).coerceIn(left + 1, upright.width)
-        val bottom = ((coords[3] * upright.height).toInt() + marginY).coerceIn(top + 1, upright.height)
-        if (left == 0 && top == 0 && right == upright.width && bottom == upright.height) return upright
-        return Bitmap.createBitmap(upright, left, top, right - left, bottom - top).also {
-            upright.recycle()
-        }
-    }
-
     private fun decodeGalleryBitmap(uri: Uri): Bitmap {
-        // Photo Picker URIs are provider-backed; ImageDecoder reads them directly.
+        // Photo Picker URIs are provider-backed, so decode them through Android's
+        // content-aware ImageDecoder rather than treating them as ordinary files.
         if (Build.VERSION.SDK_INT >= 28) {
             val source = ImageDecoder.createSource(contentResolver, uri)
             return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
@@ -444,15 +303,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Legacy fallback uses a file descriptor rather than assuming a filesystem path.
         val descriptor = contentResolver.openFileDescriptor(uri, "r")
             ?: throw IllegalStateException("Photo provider returned no readable file descriptor")
         descriptor.use { pfd ->
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, bounds)
-            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
-                throw IllegalStateException("Image format is not supported")
-            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) throw IllegalStateException("Unsupported image format")
             var sample = 1
             while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1800) sample *= 2
             val options = BitmapFactory.Options().apply {
@@ -462,6 +318,61 @@ class MainActivity : ComponentActivity() {
             return BitmapFactory.decodeFileDescriptor(pfd.fileDescriptor, null, options)
                 ?: throw IllegalStateException("Image decoder returned no bitmap")
         }
+    }
+
+    /** Capture a real still image; OCR no longer waits on the YOLOE analysis callback. */
+    private fun captureCameraPhotoForOcr() {
+        if (ocrBusy.get()) return
+        val capture = imageCapture
+        if (!cameraStarted || capture == null) {
+            ocrStatus.text = "Camera is not ready yet. Open Live Testing and wait for the preview."
+            return
+        }
+        if (paddleOcr == null) {
+            ocrStatus.text = "OCR models are not ready. Check the OCR status and try again."
+            return
+        }
+        ocrButton.isEnabled = false
+        ocrButton.text = "Capturing photo…"
+        ocrStatus.text = "Taking a still photo of the complete document…"
+        capture.takePicture(cameraExecutor, object : ImageCapture.OnImageCapturedCallback() {
+            override fun onCaptureSuccess(image: ImageProxy) {
+                try {
+                    val bitmap = imageCaptureProxyToBitmap(image)
+                    runOnUiThread { runOcr(bitmap, "Camera document photo") }
+                } catch (error: Throwable) {
+                    runOnUiThread {
+                        ocrStatus.text = "Camera photo conversion failed: ${error.message ?: error.javaClass.simpleName}"
+                        ocrButton.isEnabled = cameraStarted && paddleOcr != null
+                        ocrButton.text = "Capture & scan document"
+                    }
+                } finally {
+                    image.close()
+                }
+            }
+
+            override fun onError(exception: ImageCaptureException) {
+                runOnUiThread {
+                    ocrStatus.text = "Camera capture failed: ${exception.message ?: "unknown camera error"}"
+                    ocrButton.isEnabled = cameraStarted && paddleOcr != null
+                    ocrButton.text = "Capture & scan document"
+                }
+            }
+        })
+    }
+
+    private fun imageCaptureProxyToBitmap(image: ImageProxy): Bitmap {
+        require(image.planes.isNotEmpty()) { "Camera returned no image data" }
+        val buffer = image.planes[0].buffer.duplicate()
+        val bytes = ByteArray(buffer.remaining())
+        buffer.get(bytes)
+        val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: throw IllegalStateException("Camera JPEG could not be decoded")
+        val rotation = image.imageInfo.rotationDegrees
+        if (rotation == 0) return decoded
+        val matrix = Matrix().apply { postRotate(rotation.toFloat()) }
+        return Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            .also { if (it !== decoded) decoded.recycle() }
     }
 
     private fun runOcr(bitmap: Bitmap, sourceLabel: String = "Detected region") {
@@ -502,10 +413,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun stopCamera() {
-        captureOcrRequested.set(false)
-        mainHandler.removeCallbacks(captureTimeout)
         cameraProvider?.unbindAll()
         cameraStarted = false
+        imageCapture = null
         previewView.visibility = View.GONE
         overlay.visibility = View.GONE
         ocrPanel.visibility = View.GONE
