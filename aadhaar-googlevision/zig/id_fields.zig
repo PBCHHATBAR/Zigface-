@@ -107,8 +107,8 @@ fn parseDateAfterLabel(input: []const u8, out: *Fixed) bool {
         if (!digit(input[i + 6]) or !digit(input[i + 7]) or
             !digit(input[i + 8]) or !digit(input[i + 9])) continue;
 
-        const day = (@as(u32, input[i] - '0') * 10) + (input[i + 1] - '0');
-        const month = (@as(u32, input[i + 3] - '0') * 10) + (input[i + 4] - '0');
+        const day = (@as(u32, input[i] - '0') * 10) + @as(u32, input[i + 1] - '0');
+        const month = (@as(u32, input[i + 3] - '0') * 10) + @as(u32, input[i + 4] - '0');
         const year = (@as(u32, input[i + 6] - '0') * 1000) +
             (@as(u32, input[i + 7] - '0') * 100) +
             (@as(u32, input[i + 8] - '0') * 10) + (input[i + 9] - '0');
