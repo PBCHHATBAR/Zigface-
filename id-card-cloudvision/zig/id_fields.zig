@@ -230,8 +230,9 @@ fn isCandidateName(line: []const u8) bool {
 fn labelTail(line: []const u8, upper_line: []const u8, label: []const u8) []const u8 {
     if (std.mem.indexOf(u8, upper_line, label)) |position| {
         const start = @min(line.len, position + label.len);
-        const tail = std.mem.trimStart(u8, line[start..], " \t:-|");
-        return std.mem.trim(u8, tail, " \t\r\n");
+        var tail_start = start;
+        while (tail_start < line.len and std.mem.indexOfScalar(u8, " \t:-|", line[tail_start]) != null) : (tail_start += 1) {}
+        return std.mem.trim(u8, line[tail_start..], " \t\r\n");
     }
     return "";
 }
