@@ -14,8 +14,10 @@ data class IdFields(
 
 /** Conservative identity-field extraction for common Indian ID cards. */
 object IdFieldExtractor {
+    // OCR may insert spaces/newlines/hyphens between any digits, not only
+    // between the three four-digit groups. Capture exactly 12 digits.
     private val aadhaarPattern = Regex(
-        """(?<![0-9])([0-9]{4})[ \t\r\n-]?([0-9]{4})[ \t\r\n-]?([0-9]{4})(?![0-9])"""
+        """(?<![0-9])([0-9](?:[ \t\r\n-]*[0-9]){11})(?![0-9])"""
     )
     private val panPattern = Regex(
         """(?<![A-Z0-9])[A-Z]{5}[0-9]{4}[A-Z](?![A-Z0-9])""",
@@ -67,9 +69,8 @@ object IdFieldExtractor {
         val pan = panPattern.find(upper)?.value
         val voter = voterPattern.find(upper)?.value
         val drivingLicence = drivingLicencePattern.find(upper)?.value
-        val aadhaarDigits = aadhaarPattern.find(normalized)?.let {
-            it.groupValues[1] + it.groupValues[2] + it.groupValues[3]
-        }
+        val aadhaarDigits = aadhaarPattern.find(normalized)?.groupValues?.get(1)
+            ?.filter { it in '0'..'9' }
 
         val hasAadhaarMarker =
             upper.contains("AADHAAR") || upper.contains("AADHAR") ||
