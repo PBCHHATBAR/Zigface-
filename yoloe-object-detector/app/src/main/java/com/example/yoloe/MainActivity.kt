@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Matrix
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -88,21 +89,36 @@ class MainActivity : ComponentActivity() {
         (value * resources.displayMetrics.density).toInt()
 
     private fun createOcrPanel(root: FrameLayout) {
+        fun rounded(color: Int, radius: Int = 18) = GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radius).toFloat()
+        }
         ocrPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(Color.argb(226, 15, 23, 42))
+            setPadding(dp(16), dp(14), dp(16), dp(12))
+            background = rounded(Color.rgb(18, 27, 43), 22)
+            elevation = dp(10).toFloat()
             visibility = View.GONE
         }
+        val heading = TextView(this).apply {
+            text = "TEXT RECOGNITION"
+            setTextColor(Color.rgb(110, 231, 183))
+            textSize = 11f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            letterSpacing = 0.08f
+        }
         ocrStatus = TextView(this).apply {
-            text = "Preparing offline PaddleOCR…"
-            setTextColor(Color.WHITE)
+            text = "Preparing offline OCR…"
+            setTextColor(Color.rgb(207, 218, 231))
             textSize = 12f
-            setPadding(0, 0, 0, dp(4))
+            setPadding(0, dp(4), 0, dp(8))
         }
         ocrButton = Button(this).apply {
-            text = "Extract text from detected region"
+            text = "Scan detected region"
             isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(18, 137, 165), 14)
             isEnabled = false
             setOnClickListener {
                 if (ocrBusy.get()) return@setOnClickListener
@@ -112,22 +128,25 @@ class MainActivity : ComponentActivity() {
             }
         }
         ocrText = EditText(this).apply {
-            hint = "Extracted text appears here. Edit it, then copy and paste into a form."
-            setHintTextColor(Color.LTGRAY)
+            hint = "Recognized text appears here. You can edit it before copying."
+            setHintTextColor(Color.rgb(151, 165, 184))
             setTextColor(Color.WHITE)
             textSize = 14f
-            minLines = 3
-            maxLines = 5
+            minLines = 2
+            maxLines = 4
             gravity = Gravity.TOP or Gravity.START
-            setPadding(dp(10), dp(8), dp(10), dp(8))
-            setBackgroundColor(Color.rgb(38, 50, 66))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = rounded(Color.rgb(37, 50, 71), 12)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or
                 android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
                 android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
         }
         val copyButton = Button(this).apply {
-            text = "Copy text for form"
+            text = "Copy text"
             isAllCaps = false
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            background = rounded(Color.rgb(48, 65, 88), 14)
             setOnClickListener {
                 val value = ocrText.text.toString()
                 if (value.isBlank()) {
@@ -139,13 +158,18 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        ocrPanel.addView(heading)
         ocrPanel.addView(ocrStatus)
         ocrPanel.addView(ocrButton, LinearLayout.LayoutParams(-1, dp(48)))
-        ocrPanel.addView(ocrText, LinearLayout.LayoutParams(-1, dp(104)))
-        ocrPanel.addView(copyButton, LinearLayout.LayoutParams(-1, dp(46)))
+        val editorParams = LinearLayout.LayoutParams(-1, dp(96))
+        editorParams.topMargin = dp(9)
+        ocrPanel.addView(ocrText, editorParams)
+        val copyParams = LinearLayout.LayoutParams(-1, dp(44))
+        copyParams.topMargin = dp(7)
+        ocrPanel.addView(copyButton, copyParams)
 
         val params = FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM)
-        params.setMargins(dp(8), 0, dp(8), dp(66))
+        params.setMargins(dp(10), 0, dp(10), dp(76))
         root.addView(ocrPanel, params)
     }
 
