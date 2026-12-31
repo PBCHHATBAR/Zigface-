@@ -16,7 +16,7 @@ Android ARM64 app for Indian identity cards. CameraX captures the scene, a bundl
 
 ### Offline
 - ML Kit OCR runs locally on the phone.
-- No image is uploaded and no internet permission is needed for an offline scan.
+- No image is uploaded during an offline scan. The app includes INTERNET permission only so the explicitly selected Online mode can call the Cloud Vision gateway.
 - This app enables ML Kit Latin and Devanagari recognizers (English/Hindi).
 - ML Kit Text Recognition v2 does not provide a Gujarati script recognizer. Gujarati-script OCR should use Online mode.
 
