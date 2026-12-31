@@ -1,0 +1,19 @@
+#include <jni.h>
+#include <stddef.h>
+
+extern size_t zig_aadhaar_parse(const char *input, char *output, size_t capacity);
+
+JNIEXPORT jstring JNICALL
+Java_com_example_aadhaarscanner_MainActivity_parseOcrText(JNIEnv *env, jobject thiz, jstring text) {
+    (void)thiz;
+    if (text == NULL) return (*env)->NewStringUTF(env, "{}");
+    const char *input = (*env)->GetStringUTFChars(env, text, NULL);
+    if (input == NULL) return NULL;
+
+    char output[8192];
+    size_t length = zig_aadhaar_parse(input, output, sizeof(output) - 1);
+    (*env)->ReleaseStringUTFChars(env, text, input);
+    if (length >= sizeof(output)) length = sizeof(output) - 1;
+    output[length] = '\0';
+    return (*env)->NewStringUTF(env, output);
+}
