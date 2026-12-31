@@ -3,6 +3,7 @@ package com.example.yoloe
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
@@ -16,6 +17,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.android.material.button.MaterialButton
 import java.io.File
 
 /** Material-inspired prompt workspace. Saving prompts/references does not train the model. */
@@ -27,6 +29,7 @@ class YoloePromptTabs private constructor(
     private val prefs = activity.getSharedPreferences("yoloe_prompt_workspace", 0)
     private lateinit var imagePicker: ActivityResultLauncher<String>
     private lateinit var promptInput: EditText
+    private lateinit var promptScroll: ScrollView
     private lateinit var statusText: TextView
     private lateinit var labelText: TextView
     private lateinit var promptList: LinearLayout
@@ -55,16 +58,19 @@ class YoloePromptTabs private constructor(
         orientation=LinearLayout.VERTICAL;background=shape(surface,20);setPadding(dp(16),dp(14),dp(16),dp(14));elevation=dp(2).toFloat()
     }
     private fun gap(parent:LinearLayout,h:Int=12){parent.addView(View(activity),LinearLayout.LayoutParams(1,dp(h)))}
-    private fun action(s:String,primary:Boolean=true,click:()->Unit)=TextView(activity).apply {
-        text=s;textSize=14f;gravity=Gravity.CENTER;setTextColor(Color.WHITE);setTypeface(typeface,Typeface.BOLD)
-        background=shape(if(primary)accent else raised,14);setPadding(dp(12),dp(14),dp(12),dp(14))
-        isClickable=true;isFocusable=true;setOnClickListener{click()}
+    private fun action(s:String,primary:Boolean=true,click:()->Unit)=MaterialButton(activity).apply {
+        text=s; textSize=14f; isAllCaps=false; setTextColor(Color.WHITE)
+        setTypeface(typeface,Typeface.BOLD)
+        cornerRadius=dp(14); insetTop=0; insetBottom=0; minHeight=dp(50)
+        backgroundTintList=ColorStateList.valueOf(if(primary) accent else raised)
+        setOnClickListener{click()}
     }
 
     private fun mount() {
         imagePicker=activity.registerForActivityResult(ActivityResultContracts.GetContent()){if(it!=null)saveVisualPrompt(it)}
         val content=LinearLayout(activity).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(16),dp(18),dp(20));setBackgroundColor(bg)}
         val scroll=ScrollView(activity).apply{isFillViewport=true;addView(content,ViewGroup.LayoutParams(-1,-2))}
+        promptScroll = scroll
         root.addView(scroll,FrameLayout.LayoutParams(-1,-1))
         content.addView(label("YOLOE WORKSPACE",12f,true,green))
         content.addView(label("Prompt Studio",28f,true))
@@ -145,7 +151,7 @@ class YoloePromptTabs private constructor(
         if(p.isEmpty()){statusText.text="Enter or choose a saved prompt first.";return}
         if(detectorProvider()?.setActiveTextPrompt(p)!=true){statusText.text="“$p” is not embedded in this model. A new YOLOE export is required.";return}
         prefs.edit().putString("active_text_prompt",p).apply();statusText.text="Active testing prompt: $p"
-        showTesting(root.getChildAt(0))
+        showTesting(promptScroll)
     }
     private fun saveVisualPrompt(uri:Uri){
         try{
