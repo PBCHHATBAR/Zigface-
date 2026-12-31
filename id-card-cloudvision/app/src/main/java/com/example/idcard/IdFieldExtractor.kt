@@ -35,6 +35,10 @@ object IdFieldExtractor {
         """^\s*(?:FULL\s+NAME|NAME|CARD\s*HOLDER(?:'S)?\s+NAME|નામ)\s*[:：-]?\s*(.*?)\s*$""",
         RegexOption.IGNORE_CASE
     )
+    // Separate exact Gujarati label matching from Latin case-insensitive alternatives.
+    private val gujaratiNameLabelPattern = Regex(
+        """^\\s*નામ\\s*[:：-]?\\s*(.*?)\\s*$"""
+    )
     private val dateLabelPattern = Regex(
         """(?:DOB|DATE\s+OF\s+BIRTH|BIRTH\s+DATE|જન્મ\s*તારીખ|जन्म\s*तिथि)\s*[:：-]?\s*([0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{2,4})""",
         setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE)
@@ -105,7 +109,9 @@ object IdFieldExtractor {
         for (index in lines.indices) {
             val line = lines[index]
             if (isRelationNameLine(line)) continue
-            val match = nameLabelPattern.matchEntire(line) ?: continue
+            val match = nameLabelPattern.matchEntire(line)
+                ?: gujaratiNameLabelPattern.matchEntire(line)
+                ?: continue
             val inlineValue = match.groupValues.getOrElse(1) { "" }.trim()
             if (isNameCandidate(inlineValue)) return inlineValue
             if (inlineValue.isBlank() && index + 1 < lines.size && isNameCandidate(lines[index + 1])) {
