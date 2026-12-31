@@ -243,7 +243,7 @@ fn parseText(input: []const u8) Fields {
         if (pan) |value| fields.id_number.set(value);
     }
 
-    if (fields.id_number.empty() and fields.document_type == "AADHAAR") findAadhaar(input, &fields.id_number);
+    if (fields.id_number.empty() and std.mem.eql(u8, fields.document_type, "AADHAAR")) findAadhaar(input, &fields.id_number);
     findDate(input, &fields.date_of_birth);
 
     if (has(uppercase, "FEMALE") or has(uppercase, "FEMALE")) {
