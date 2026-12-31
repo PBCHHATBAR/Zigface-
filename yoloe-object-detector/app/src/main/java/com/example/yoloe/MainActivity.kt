@@ -28,6 +28,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -249,10 +250,13 @@ class MainActivity : ComponentActivity() {
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .build()
             analysis.setAnalyzer(cameraExecutor) { frame ->
+                val frameWidth = frame.width
+                val frameHeight = frame.height
+                val frameRotation = frame.imageInfo.rotationDegrees
                 try {
                     val detections = detector?.detect(frame).orEmpty()
                     overlay.post {
-                        overlay.setFrameGeometry(frame.width, frame.height, frame.imageInfo.rotationDegrees)
+                        overlay.setFrameGeometry(frameWidth, frameHeight, frameRotation)
                         overlay.setDetections(detections)
                         overlay.setStatus(if (detections.isEmpty()) "Aim at a document • ready to scan" else "${detections.size} object(s) detected")
                     }
