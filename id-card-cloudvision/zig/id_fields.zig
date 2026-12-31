@@ -225,6 +225,13 @@ fn isCandidateName(line: []const u8) bool {
     var upper: [256]u8 = undefined;
     const n = upperInto(line, &upper);
     const u = upper[0..n];
+    if (std.mem.startsWith(u8, u, "C/O") or
+        std.mem.startsWith(u8, u, "S/O") or
+        std.mem.startsWith(u8, u, "D/O") or
+        std.mem.startsWith(u8, u, "W/O"))
+    {
+        return false;
+    }
     const exclusions = [_][]const u8{
         "GOVERNMENT", "INDIA", "AADHAAR", "AUTHORITY", "IDENTIFICATION",
         "INCOME TAX", "DEPARTMENT", "PERMANENT", "ACCOUNT", "ELECTION",
