@@ -1,48 +1,64 @@
-# ZigFace Offline ID Scanner
+# Zig ID Card Scanner — YOLO + ML Kit + Google Cloud Vision
 
-An offline-first Android identity-card OCR app. The Android camera bridge is Kotlin/CameraX; the field-rule parser remains a small native Zig library.
+Android ARM64 app for Indian identity cards. CameraX captures the scene, a bundled YOLO nano detector finds and crops the card, then the selected OCR mode processes only that crop.
 
-## OCR pipeline
+## Processing flow
 
-1. CameraX captures a high-quality JPEG. The image is decoded upright and downscaled only when its longest edge exceeds 2500 pixels.
-2. Bundled Google ML Kit Text Recognition runs locally for Latin and Devanagari scripts (English and Hindi).
-3. Gujarati Tesseract 5.5.1 runs as a fallback when the first pass has not isolated key fields. Its `guj.traineddata` model is bundled in the APK and copied once into the app-private files directory.
-4. Kotlin regex/rule extraction isolates PAN, Aadhaar, Voter ID and Driving Licence number formats, holder name, date of birth and gender. The Zig parser remains as a secondary field parser/fallback.
-5. Extracted values are prefilled into editable fields; the user must review and correct them.
+1. CameraX captures a photo.
+2. YOLO nano detects the ID-card/document boundary. If no card is detected, OCR does not run.
+3. The detected card crop is produced with a small margin.
+4. The user-selected OCR mode processes the crop:
+   - **Offline:** bundled ML Kit Text Recognition for Latin and Devanagari.
+   - **Online:** the app uploads only the detected card crop to the configured Cloud Run gateway, which calls Google Cloud Vision DOCUMENT_TEXT_DETECTION.
+5. Kotlin rules extract PAN, Aadhaar, Voter ID, Driving Licence, name, date of birth, gender and backside address.
 
-## Offline and privacy properties
+## Offline and Online
 
-- The app manifest requests camera permission only; it has no Internet permission.
-- Bundled ML Kit models and the Gujarati Tesseract model are included at build time. OCR does not require a server or first-run model download.
-- Captured image files are temporary and deleted after OCR. OCR is performed on-device.
-- ID values are never automatically submitted or saved by this scanner.
+### Offline
+- ML Kit OCR runs locally on the phone.
+- No image is uploaded and no internet permission is needed for an offline scan.
+- This app enables ML Kit Latin and Devanagari recognizers (English/Hindi).
+- ML Kit Text Recognition v2 does not provide a Gujarati script recognizer. Gujarati-script OCR should use Online mode.
 
-## Speed and accuracy choices
+### Online
+- Uses the existing Cloud Run gateway in the backend folder.
+- Requires internet, a deployed HTTPS gateway URL and the gateway bearer token.
+- Only the YOLO-detected card crop is sent, not the complete camera frame.
+- The app requires an upload-consent checkbox for every Online scan.
+- The gateway processes image bytes in memory and returns Google Cloud Vision text. It does not persist image/OCR payloads.
+- The gateway token is held only for the current app session and is not stored in preferences. The gateway URL and selected mode are saved locally.
 
-- ML Kit runs first because it is fast on most Android devices.
-- Tesseract is initialized lazily and retained for reuse; its heavier OCR pass only runs when key fields are missing.
-- Tesseract uses the `tessdata_fast` Gujarati model for a smaller, faster fallback model.
-- Images are capped at 2500 pixels on the longest edge while retaining the original capture quality for normal ID-card text.
-- Regex rules require exact ID formats and isolate gender as a complete labelled/standalone value (so `FEMALE` is not mistaken for `MALE`).
-- Unknown or ambiguous values remain editable. No OCR system can guarantee a correct identity field from a blurred, reflective or partially cropped card.
+Deploy the gateway using backend/README.md. Enter the Cloud Run base URL (without /v1/ocr) and the generated bearer token in Online settings. The backend uses Cloud Run Application Default Credentials; never put a Google service-account JSON key or Google API key inside the Android APK.
+
+## YOLO nano card detector
+
+CI downloads the pinned weights from the Hugging Face repository MiguelEscamilla/id-card-yolo at commit cc3fe6872897f9904d3298ad43477e9185f9f9d7, verifies the parameter count and ID-card/document class names, exports float32 TFLite at 640 × 640 and packages:
+- app/src/main/assets/models/id_card_yolo.tflite
+- app/src/main/assets/models/card_labels.json
+
+The detector uses a letterbox resize, XNNPACK CPU inference, card-class filtering and a confidence/box-size sanity check. A detected boundary is cropped before OCR. These model weights are a starting point rather than a validated Indian-ID benchmark. The upstream repository labels its license as “other” and credits Ultralytics YOLO; review upstream and Ultralytics licensing before redistribution or commercial use.
+
+## Extraction rules and form safety
+
+- Aadhaar: accepts twelve consecutive digits or groups of 4-4-4, including spaces, line breaks or hyphens.
+- If OCR misses the Aadhaar heading but reads a standalone 12-digit candidate, the extractor classifies it as Aadhaar. Always verify the value against the physical card.
+- Gujarati and Devanagari digits are normalized before matching.
+- PAN: five letters + four digits + one letter.
+- Voter ID: three letters + seven digits.
+- Driving Licence: common state/RTO/year/serial format.
+- Name isolation is label-first and filters government headings and relation-name lines such as father/husband/S/O/C/O.
+- Gender is matched as a complete labelled or standalone value, preventing FEMALE from being treated as MALE.
+- Address extraction starts at an address label and collects following address lines up to a field boundary.
+- Front-side scans only fill empty form fields. Existing values and manual edits are not overwritten.
+- A backside/address-only scan updates only the address field; document type, name, ID number, date of birth and gender remain untouched.
+- Results are editable and must be reviewed. This app does not verify identity or card authenticity.
 
 ## Build
 
-GitHub Actions on `feature/cloud-vision-idcard`:
-1. Downloads the official Gujarati model from `tesseract-ocr/tessdata_fast`.
-2. Tests the Zig parser and Kotlin extraction rules.
+GitHub Actions on feature/cloud-vision-idcard:
+1. Downloads and exports the pinned YOLO detector to TFLite.
+2. Tests the Zig helper and Kotlin regex rules.
 3. Builds the ARM64 Zig/JNI library.
-4. Builds and verifies the offline APK, including the Gujarati model and absence of the Internet permission.
+4. Builds and verifies the hybrid Offline/Online APK, TFLite detector assets and CAMERA/INTERNET permissions.
 
-Workflow: `.github/workflows/build-cloud-vision-idcard.yml`.
-
-## Supported first-pass formats
-
-- Aadhaar: 12-digit number when an Aadhaar/UIDAI label is present.
-- PAN: 5 letters + 4 digits + 1 letter.
-- Voter ID: 3 letters + 7 digits.
-- Driving Licence: common 2-letter state + 2-digit RTO + year + serial pattern.
-- Name rules avoid common document headings and explicit father/mother/spouse-name lines.
-- Gender recognizes complete English, Hindi and Gujarati labels/values.
-
-This is a field-prefill assistant, not an official identity verification service. Always verify extracted details against the original card. The legacy `backend/` directory is not used by this offline Android app.
+Workflow: .github/workflows/build-cloud-vision-idcard.yml.
