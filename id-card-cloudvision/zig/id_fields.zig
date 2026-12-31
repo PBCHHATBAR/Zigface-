@@ -270,19 +270,18 @@ fn parseText(input: []const u8) Fields {
 
     const pan = findPan(input);
     const voter = findVoterId(input);
+    var aadhaar = Fixed{};
+    findAadhaar(input, &aadhaar);
 
-    if (has(uppercase, "AADHAAR") or has(uppercase, "UIDAI") or
-        has(uppercase, "UNIQUE IDENTIFICATION AUTHORITY"))
-    {
-        fields.document_type = "AADHAAR";
-        findAadhaar(input, &fields.id_number);
-    } else if (has(uppercase, "PERMANENT ACCOUNT NUMBER") or
-        has(uppercase, "INCOME TAX DEPARTMENT") or pan != null)
+    // Prefer explicit ID formats, then identify a standalone 12-digit Aadhaar candidate
+    // even when OCR has missed the printed Aadhaar/UIDAI heading.
+    if (pan != null or has(uppercase, "PERMANENT ACCOUNT NUMBER") or
+        has(uppercase, "INCOME TAX DEPARTMENT"))
     {
         fields.document_type = "PAN";
         if (pan) |value| fields.id_number.set(value);
-    } else if (has(uppercase, "ELECTION COMMISSION") or has(uppercase, "ELECTOR PHOTO") or
-        has(uppercase, "ELECTION PHOTO ID") or voter != null)
+    } else if (voter != null or has(uppercase, "ELECTION COMMISSION") or
+        has(uppercase, "ELECTOR PHOTO") or has(uppercase, "ELECTION PHOTO ID"))
     {
         fields.document_type = "VOTER_ID";
         if (voter) |value| fields.id_number.set(value);
@@ -291,10 +290,11 @@ fn parseText(input: []const u8) Fields {
     {
         fields.document_type = "DRIVING_LICENCE";
         parseDrivingLicenceNumber(input, &fields.id_number);
-    }
-
-    if (fields.id_number.empty() and std.mem.eql(u8, fields.document_type, "AADHAAR")) {
-        findAadhaar(input, &fields.id_number);
+    } else if (!aadhaar.empty() or has(uppercase, "AADHAAR") or has(uppercase, "AADHAR") or
+        has(uppercase, "UIDAI") or has(uppercase, "UNIQUE IDENTIFICATION AUTHORITY"))
+    {
+        fields.document_type = "AADHAAR";
+        fields.id_number = aadhaar;
     }
     findDate(input, &fields.date_of_birth);
 
