@@ -168,6 +168,19 @@ fn getName(input: []const u8, out: *Fixed) void {
         const n = upperAscii(line, &upper_buf);
         const upper = upper_buf[0..n];
 
+        // Preserve Gujarati/Hindi name labels in the Zig parser.
+        for ([_][]const u8{ "નામ", "नाम" }) |label| {
+            if (std.mem.indexOf(u8, line, label)) |at| {
+                const tail = std.mem.trim(u8, line[@min(line.len, at + label.len)..], " \t:-|");
+                if (tail.len > 0 and tail.len <= 120) {
+                    out.set(tail);
+                    return;
+                }
+                pending_name = true;
+                continue;
+            }
+        }
+
         if (std.mem.indexOf(u8, upper, "NAME")) |at| {
             const after = at + "NAME".len;
             const tail = std.mem.trim(u8, line[@min(line.len, after)..], " \t:-|");
@@ -188,13 +201,11 @@ fn getName(input: []const u8, out: *Fixed) void {
             continue;
         }
 
-        if (isNameCandidate(line)) {
-            if (pending_name) {
-                out.set(line);
-                return;
-            }
-            if (fallback == null) fallback = line;
+        if (pending_name and line.len <= 120) {
+            out.set(line);
+            return;
         }
+        if (isNameCandidate(line) and fallback == null) fallback = line;
     }
 
     if (fallback) |candidate| out.set(candidate);
@@ -432,4 +443,8 @@ test "English gender tokens do not confuse female with male" {
 test "gender accepts values on the same line without a colon" {
     const parsed = parse("AADHAAR\n123456789012\nGENDER F");
     try std.testing.expectEqualStrings("Female", parsed.gender.slice());
+}
+test "Gujarati name label remains supported by the Zig validator" {
+    const parsed = parse("GOVERNMENT OF INDIA\nનામ: બટુકભાઈ\nDOB: 09/11/1990");
+    try std.testing.expectEqualStrings("બટુકભાઈ", parsed.name.slice());
 }
