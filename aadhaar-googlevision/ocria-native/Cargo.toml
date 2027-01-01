@@ -1,0 +1,22 @@
+[package]
+name = "zigface-ocria-android"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "ocria"
+crate-type = ["cdylib"]
+
+[dependencies]
+image = { version = "0.25.10", default-features = false }
+jni = "0.21.1"
+oar-ocr = { git = "https://github.com/GreatV/oar-ocr", rev = "e3089d05edf0161237f8d6d70e41f622b11e8488", default-features = false }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "tracing", "api-24"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+panic = "abort"
