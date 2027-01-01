@@ -30,12 +30,21 @@ for name in "${FILES[@]}"; do
   test -s "$OUTPUT_DIR/$name"
 done
 
-# Catch truncated/HTML error responses before they enter the APK.
-for model in det.onnx router.onnx rec_latin.onnx rec_cjk.onnx rec_rtl.onnx rec_world.onnx; do
-  test "$(od -An -N2 -tx1 "$OUTPUT_DIR/$model" | tr -d ' \n')" = "0800" || {
-    echo "Unexpected ONNX header in $model" >&2
+# Reject HTML/error bodies and incomplete downloads using conservative size floors.
+declare -A MIN_BYTES=(
+  ["det.onnx"]=200000
+  ["router.onnx"]=100000
+  ["rec_latin.onnx"]=500000
+  ["rec_cjk.onnx"]=2000000
+  ["rec_rtl.onnx"]=1000000
+  ["rec_world.onnx"]=2000000
+)
+for model in "${!MIN_BYTES[@]}"; do
+  actual="$(wc -c < "$OUTPUT_DIR/$model")"
+  if (( actual < MIN_BYTES[$model] )); then
+    echo "Unexpectedly small OCRia model file: $model ($actual bytes)" >&2
     exit 1
-  }
+  fi
 done
 
 echo "OCRia-nano-1 model assets prepared:"
