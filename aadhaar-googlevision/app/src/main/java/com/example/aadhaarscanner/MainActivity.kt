@@ -56,20 +56,14 @@ class MainActivity : ComponentActivity() {
         }
         private const val MAX_IMAGE_DIMENSION = 2500
         private const val OCRIA_REVISION = "53d45fe6803a568deedb081550c2fdb97cc99f97"
+        // Aadhaar card OCR is intentionally English/Latin only.
+        // The Zig validator remains bilingual for Gujarati/Hindi address parsing.
         private val OCRIA_MODEL_FILES = listOf(
             "LICENSE",
             "det.onnx",
             "det.meta.json",
-            "router.onnx",
             "rec_latin.onnx",
-            "rec_latin.charset.json",
-            "rec_cjk.onnx",
-            "rec_cjk.charset.json",
-            "rec_rtl.onnx",
-            "rec_rtl.charset.json",
-            "rec_rtl.meta.json",
-            "rec_world.onnx",
-            "rec_world.charset.json"
+            "rec_latin.charset.json"
         )
     }
 
