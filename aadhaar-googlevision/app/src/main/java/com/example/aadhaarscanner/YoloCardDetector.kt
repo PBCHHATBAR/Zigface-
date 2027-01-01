@@ -64,6 +64,18 @@ class YoloCardDetector(context: Context) : AutoCloseable {
     }
 
     fun detectAndCrop(source: Bitmap): Bitmap? {
+        val selected = detectBounds(source) ?: return null
+        val padX = selected.width() * 0.018f
+        val padY = selected.height() * 0.018f
+        val left = (selected.left - padX).roundToInt().coerceIn(0, source.width - 1)
+        val top = (selected.top - padY).roundToInt().coerceIn(0, source.height - 1)
+        val right = (selected.right + padX).roundToInt().coerceIn(left + 1, source.width)
+        val bottom = (selected.bottom + padY).roundToInt().coerceIn(top + 1, source.height)
+        return Bitmap.createBitmap(source, left, top, right - left, bottom - top)
+    }
+
+    @Synchronized
+    fun detectBounds(source: Bitmap): RectF? {
         val inputShape = interpreter.getInputTensor(0).shape()
         val inputHeight = inputShape[1]
         val inputWidth = inputShape[2]
@@ -164,16 +176,10 @@ class YoloCardDetector(context: Context) : AutoCloseable {
             bestRect = rect
         }
 
-        val selected = bestRect ?: return null
-        val padX = selected.width() * 0.018f
-        val padY = selected.height() * 0.018f
-        val left = (selected.left - padX).roundToInt().coerceIn(0, source.width - 1)
-        val top = (selected.top - padY).roundToInt().coerceIn(0, source.height - 1)
-        val right = (selected.right + padX).roundToInt().coerceIn(left + 1, source.width)
-        val bottom = (selected.bottom + padY).roundToInt().coerceIn(top + 1, source.height)
-        return Bitmap.createBitmap(source, left, top, right - left, bottom - top)
+        return bestRect
     }
 
+    @Synchronized
     override fun close() {
         interpreter.close()
     }
