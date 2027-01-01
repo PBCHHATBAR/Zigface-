@@ -14,6 +14,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
@@ -35,8 +36,16 @@ class MainActivity : ComponentActivity() {
     private var lensFacing = CameraSelector.LENS_FACING_FRONT
     private var cameraProvider: ProcessCameraProvider? = null
 
+    private val cameraPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                startCamera()
+            } else {
+                status.text = "Camera permission is required"
+            }
+        }
+
     companion object {
-        private const val CAMERA_PERMISSION = 41
 
         init {
             System.loadLibrary("rust_face")
@@ -83,7 +92,7 @@ class MainActivity : ComponentActivity() {
         ) {
             startCamera()
         } else {
-            requestPermissions(arrayOf(Manifest.permission.CAMERA), CAMERA_PERMISSION)
+            cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
 
@@ -207,21 +216,6 @@ class MainActivity : ComponentActivity() {
             runOnUiThread { status.text = "Frame error: ${error.message ?: "unknown"}" }
         } finally {
             image.close()
-        }
-    }
-
-    override fun onRequestPermissionsResult(
-        requestCode: Int,
-        permissions: Array<out String>,
-        grantResults: IntArray
-    ) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == CAMERA_PERMISSION &&
-            grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        ) {
-            startCamera()
-        } else if (requestCode == CAMERA_PERMISSION) {
-            status.text = "Camera permission is required"
         }
     }
 
