@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "AadhaarGoogleVision"
+rootProject.name = "AadhaarOCRiaNano"
 include(":app")
