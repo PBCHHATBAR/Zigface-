@@ -169,17 +169,20 @@ fn getName(input: []const u8, out: *Fixed) void {
         const upper = upper_buf[0..n];
 
         // Preserve Gujarati/Hindi name labels in the Zig parser.
+        var localized_name_label = false;
         for ([_][]const u8{ "નામ", "नाम" }) |label| {
             if (std.mem.indexOf(u8, line, label)) |at| {
+                localized_name_label = true;
                 const tail = std.mem.trim(u8, line[@min(line.len, at + label.len)..], " \t:-|");
                 if (tail.len > 0 and tail.len <= 120) {
                     out.set(tail);
                     return;
                 }
                 pending_name = true;
-                continue;
+                break;
             }
         }
+        if (localized_name_label) continue;
 
         if (std.mem.indexOf(u8, upper, "NAME")) |at| {
             const after = at + "NAME".len;
@@ -446,5 +449,9 @@ test "gender accepts values on the same line without a colon" {
 }
 test "Gujarati name label remains supported by the Zig validator" {
     const parsed = parse("GOVERNMENT OF INDIA\nનામ: બટુકભાઈ\nDOB: 09/11/1990");
+    try std.testing.expectEqualStrings("બટુકભાઈ", parsed.name.slice());
+}
+test "Gujarati name label on a separate line remains supported" {
+    const parsed = parse("GOVERNMENT OF INDIA\nનામ\nબટુકભાઈ\nDOB: 09/11/1990");
     try std.testing.expectEqualStrings("બટુકભાઈ", parsed.name.slice());
 }
