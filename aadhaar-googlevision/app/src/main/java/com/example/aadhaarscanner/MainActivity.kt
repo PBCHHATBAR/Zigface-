@@ -19,7 +19,6 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
@@ -40,10 +39,7 @@ import androidx.camera.view.PreviewView
 import androidx.core.content.ContextCompat
 import androidx.exifinterface.media.ExifInterface
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,12 +50,32 @@ import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
     companion object {
-        init { System.loadLibrary("aadhaarfields") }
-        private const val PREFS = "aadhaar_vision_settings"
+        init {
+            System.loadLibrary("aadhaarfields")
+            System.loadLibrary("ocria")
+        }
         private const val MAX_IMAGE_DIMENSION = 2500
+        private const val OCRIA_REVISION = "53d45fe6803a568deedb081550c2fdb97cc99f97"
+        private val OCRIA_MODEL_FILES = listOf(
+            "LICENSE",
+            "det.onnx",
+            "det.meta.json",
+            "router.onnx",
+            "rec_latin.onnx",
+            "rec_latin.charset.json",
+            "rec_cjk.onnx",
+            "rec_cjk.charset.json",
+            "rec_rtl.onnx",
+            "rec_rtl.charset.json",
+            "rec_rtl.meta.json",
+            "rec_world.onnx",
+            "rec_world.charset.json"
+        )
     }
 
     private external fun parseOcrText(text: String): String
+    private external fun nativeInitOcria(modelDirectory: String, runtimePath: String): String
+    private external fun nativeReadOcriaRgb(rgb: ByteArray, width: Int, height: Int): String
 
     private lateinit var store: SecureRecordStore
     private lateinit var previewView: PreviewView
@@ -67,7 +83,6 @@ class MainActivity : ComponentActivity() {
     private lateinit var statusText: TextView
     private lateinit var sideFrontButton: Button
     private lateinit var sideBackButton: Button
-    private lateinit var consentCheck: CheckBox
     private lateinit var recordsList: LinearLayout
     private lateinit var scannerPage: ScrollView
     private lateinit var recordsPage: ScrollView
@@ -77,8 +92,8 @@ class MainActivity : ComponentActivity() {
     private var imageCapture: ImageCapture? = null
     private var detector: YoloCardDetector? = null
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-    private var gatewayUrl = ""
-    private var gatewayToken = ""
+    private val ocrExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    @Volatile private var ocrReady = false
     private var currentSide = "FRONT"
     private var frontPhoto: Bitmap? = null
     private var backPhoto: Bitmap? = null
@@ -96,9 +111,9 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = Color.rgb(247, 249, 252)
         window.navigationBarColor = Color.WHITE
         window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
-        gatewayUrl = getSharedPreferences(PREFS, MODE_PRIVATE).getString("gateway_url", "") ?: ""
         store = SecureRecordStore(this)
         buildApp()
+        initializeOcria()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
         ) startCamera() else cameraPermission.launch(Manifest.permission.CAMERA)
@@ -149,12 +164,9 @@ class MainActivity : ComponentActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val titleColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        titleColumn.addView(text("Aadhaar Vision", 24f, "#132238", true))
-        titleColumn.addView(text("Google Cloud Vision OCR  ·  Zig validation", 12f, "#718096"))
+        titleColumn.addView(text("Aadhaar Scanner", 24f, "#132238", true))
+        titleColumn.addView(text("YOLO Nano isolation  ·  OCRia Nano  ·  Zig validation", 12f, "#718096"))
         header.addView(titleColumn, LinearLayout.LayoutParams(0, -2, 1f))
-        val settings = smallButton("⚙")
-        header.addView(settings, LinearLayout.LayoutParams(dp(48), dp(44)))
-        settings.setOnClickListener { showGatewaySettings() }
         page.addView(header)
 
         val previewCard = LinearLayout(this).apply {
@@ -198,15 +210,13 @@ class MainActivity : ComponentActivity() {
         statusText.setPadding(dp(3), dp(7), dp(3), dp(8))
         page.addView(statusText)
 
-        consentCheck = CheckBox(this).apply {
-            text = "I consent to sending this cropped card image to Google Cloud Vision for OCR."
-            textSize = 12f
-            setTextColor(Color.rgb(65, 81, 101))
-            buttonTintList = android.content.res.ColorStateList.valueOf(Color.rgb(37, 99, 235))
-        }
-        page.addView(consentCheck)
+        page.addView(text(
+            "Offline OCR: the cropped card is processed on this device. No card image or OCR text is uploaded.",
+            12f, "#526277"
+        ).apply { setPadding(dp(2), dp(5), dp(2), dp(5)) })
 
-        captureButton = primaryButton("Scan with Google Vision")
+        captureButton = primaryButton("Scan with OCRia Nano")
+        captureButton.isEnabled = false
         page.addView(captureButton, LinearLayout.LayoutParams(-1, dp(52)).apply {
             topMargin = dp(8)
         })
@@ -245,7 +255,7 @@ class MainActivity : ComponentActivity() {
 
         page.addView(text(
             "Records are encrypted on this device. The list displays a masked Aadhaar number. " +
-                "Google Vision receives only the cropped card image after consent.",
+                "OCR and Aadhaar field validation run locally.",
             11f, "#7A8798"
         ).apply { setPadding(dp(2), dp(12), dp(2), 0) })
         return scroll
@@ -302,47 +312,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun showGatewaySettings() {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(4), dp(8), dp(4), 0)
-        }
-        val url = EditText(this).apply {
-            hint = "https://your-cloud-run-service.run.app"
-            setSingleLine(true)
-            setText(gatewayUrl)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-        }
-        val token = EditText(this).apply {
-            hint = "Gateway bearer token"
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-        }
-        box.addView(text("HTTPS gateway URL", 12f, "#53647A", true))
-        box.addView(url)
-        box.addView(text("Bearer token (kept in memory only)", 12f, "#53647A", true))
-        box.addView(token)
-        AlertDialog.Builder(this)
-            .setTitle("Google Vision gateway")
-            .setMessage("Use your Cloud Run gateway URL. Do not put a Google service-account key in the app.")
-            .setView(box)
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Connect") { _, _ ->
-                val value = url.text.toString().trim().trimEnd('/')
-                val secret = token.text.toString().trim()
-                if (!value.startsWith("https://") || secret.isBlank()) {
-                    toast("Enter an HTTPS URL and bearer token.")
-                } else {
-                    gatewayUrl = value
-                    gatewayToken = secret
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                        .putString("gateway_url", gatewayUrl).apply()
-                    statusText.text = "Google Vision gateway configured for this session."
-                }
-            }
-            .show()
-    }
-
     private fun startCamera() {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
@@ -359,11 +328,83 @@ class MainActivity : ComponentActivity() {
                 imageCapture = capture
                 provider.unbindAll()
                 provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
-                statusText.text = "Camera ready. Align the card, then scan."
+                statusText.text = if (ocrReady) {
+                    "Camera ready. Align the card, then scan."
+                } else {
+                    "Camera ready. Loading the offline OCR model…"
+                }
             } catch (error: Exception) {
                 statusText.text = "Camera error: " + (error.message ?: "Unable to start camera.")
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun initializeOcria() {
+        captureButton.isEnabled = false
+        statusText.text = "Preparing offline OCRia Nano model…"
+        ocrExecutor.execute {
+            try {
+                val modelDir = prepareOcriaModelFiles()
+                val runtime = File(applicationInfo.nativeLibraryDir, "libonnxruntime.so")
+                check(runtime.isFile) {
+                    "ONNX Runtime library was not packaged. Rebuild the APK with the OCRia workflow."
+                }
+                val result = nativeInitOcria(modelDir.absolutePath, runtime.absolutePath)
+                check(result == "OK") { result.removePrefix("ERROR: ") }
+                ocrReady = true
+                runOnUiThread {
+                    captureButton.isEnabled = true
+                    statusText.text = "Offline OCR ready. Select a card side and scan."
+                }
+            } catch (error: Exception) {
+                ocrReady = false
+                runOnUiThread {
+                    captureButton.isEnabled = false
+                    statusText.text = "OCR model initialization failed: " +
+                        (error.message ?: "Unknown model error.")
+                }
+            }
+        }
+    }
+
+    private fun prepareOcriaModelFiles(): File {
+        val directory = File(filesDir, "ocria-nano-1")
+        val revisionFile = File(directory, ".revision")
+        val ready = revisionFile.isFile &&
+            revisionFile.readText().trim() == OCRIA_REVISION &&
+            OCRIA_MODEL_FILES.all { File(directory, it).isFile && File(directory, it).length() > 0L }
+
+        if (!ready) {
+            directory.deleteRecursively()
+            check(directory.mkdirs() || directory.isDirectory) {
+                "Could not create the private OCR model directory."
+            }
+            OCRIA_MODEL_FILES.forEach { name ->
+                assets.open("ocria-nano-1/$name").use { input ->
+                    File(directory, name).outputStream().use { output -> input.copyTo(output) }
+                }
+            }
+            revisionFile.writeText(OCRIA_REVISION)
+        }
+        return directory
+    }
+
+    private fun recognizeOcria(bitmap: Bitmap): String {
+        require(bitmap.width > 0 && bitmap.height > 0) { "The isolated card image is empty." }
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val rgb = ByteArray(pixels.size * 3)
+        var offset = 0
+        for (pixel in pixels) {
+            rgb[offset++] = ((pixel shr 16) and 0xff).toByte()
+            rgb[offset++] = ((pixel shr 8) and 0xff).toByte()
+            rgb[offset++] = (pixel and 0xff).toByte()
+        }
+        val text = nativeReadOcriaRgb(rgb, bitmap.width, bitmap.height).trim()
+        if (text.startsWith("[OCR_ERROR]")) {
+            throw IllegalStateException(text.removePrefix("[OCR_ERROR]").trim())
+        }
+        return text
     }
 
     private fun captureAndRead() {
@@ -372,14 +413,11 @@ class MainActivity : ComponentActivity() {
             statusText.text = "Camera is not ready yet."
             return
         }
-        if (!gatewayUrl.startsWith("https://") || gatewayToken.isBlank()) {
-            showGatewaySettings()
+        if (!ocrReady) {
+            statusText.text = "Offline OCR is still loading. Scan will be enabled when ready."
             return
         }
-        if (!consentCheck.isChecked) {
-            statusText.text = "Confirm upload consent before scanning with Google Cloud Vision."
-            return
-        }
+
         val side = currentSide
         captureButton.isEnabled = false
         statusText.text = "Capturing " + side.lowercase(Locale.ROOT) + " side…"
@@ -406,9 +444,9 @@ class MainActivity : ComponentActivity() {
                         backPhoto = card.copy(Bitmap.Config.ARGB_8888, false)
                     }
 
-                    runOnUiThread { statusText.text = "Card isolated. Sending cropped image to Google Vision…" }
-                    val recognised = recognizeGoogleVision(card)
-                    if (recognised.isBlank()) throw IllegalStateException("Google Vision found no readable text.")
+                    runOnUiThread { statusText.text = "Card isolated. Running offline OCRia Nano…" }
+                    val recognised = recognizeOcria(card)
+                    if (recognised.isBlank()) throw IllegalStateException("OCRia Nano found no readable text.")
                     val tagged = if (side == "BACK") "[SIDE:BACK]\n" + recognised else recognised
                     val parsed = JSONObject(parseOcrText(tagged))
                     runOnUiThread {
@@ -420,14 +458,12 @@ class MainActivity : ComponentActivity() {
                             if (valid) "Front-side OCR complete. Check the autofilled fields before saving."
                             else "OCR complete, but no valid 12-digit Aadhaar pattern was found. Review the number manually."
                         }
-                        consentCheck.isChecked = false
                         captureButton.isEnabled = true
                     }
                 } catch (error: Exception) {
                     runOnUiThread {
                         statusText.text = error.message ?: "Scan failed. Please retry."
-                        consentCheck.isChecked = false
-                        captureButton.isEnabled = true
+                        captureButton.isEnabled = ocrReady
                     }
                 } finally {
                     source?.recycle()
@@ -439,8 +475,7 @@ class MainActivity : ComponentActivity() {
             override fun onError(exception: ImageCaptureException) {
                 runOnUiThread {
                     statusText.text = "Camera capture failed: " + (exception.message ?: "Unknown error.")
-                    consentCheck.isChecked = false
-                    captureButton.isEnabled = true
+                    captureButton.isEnabled = ocrReady
                 }
             }
         })
@@ -765,6 +800,7 @@ class MainActivity : ComponentActivity() {
         backPhoto?.recycle()
         portraitPhoto?.recycle()
         cameraExecutor.shutdownNow()
+        ocrExecutor.shutdownNow()
         store.close()
         super.onDestroy()
     }
