@@ -19,7 +19,7 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    androidResources { noCompress += "tflite" }
+    androidResources { noCompress += setOf("tflite", "onnx") }
     packaging { jniLibs { useLegacyPackaging = false } }
     buildTypes {
         release {
@@ -43,5 +43,7 @@ dependencies {
     implementation("androidx.camera:camera-view:1.4.1")
     implementation("androidx.exifinterface:exifinterface:1.3.7")
     implementation("org.tensorflow:tensorflow-lite:2.16.1")
+    // ONNX Runtime 1.24.x satisfies the api-24 requirement of ort 2.0.0-rc.15.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
     testImplementation("junit:junit:4.13.2")
 }
