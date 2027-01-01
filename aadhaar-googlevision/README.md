@@ -17,7 +17,7 @@ The app uses the OCRia-nano-1 OCR stack, pinned to Hugging Face revision:
 
 `llamaindex/OCRia-nano-1@53d45fe6803a568deedb081550c2fdb97cc99f97`
 
-It is a multi-model OCR pipeline rather than one ONNX file. The app packages the line detector, script router, and Latin, CJK, RTL and world recognizers plus their charset/meta files. The optional LayoutNet table/layout model is not packaged because Aadhaar front/back fields do not require document table extraction.
+It is a multi-model OCR pipeline rather than one ONNX file. The app packages the line detector and the Latin/English recognizer only. The script router and CJK, RTL and world recognizers are deliberately excluded to avoid non-English OCR and reduce APK size. The optional LayoutNet table/layout model is not packaged because Aadhaar front/back fields do not require document table extraction.
 
 The CI script `scripts/prepare_ocria_model.sh` downloads the pinned files and the original model `LICENSE` into `app/src/main/assets/ocria-nano-1/`. We do not commit model weights to Git.
 
@@ -54,7 +54,7 @@ The workflow:
 - Downloads the pinned OCRia-nano-1 weights and license.
 - Exports the existing YOLO Nano detector to float32 TFLite.
 - Verifies the app uses ONNX Runtime but has no cloud OCR / ML Kit dependency and requests no Internet permission.
-- Builds debug and unsigned release APKs, verifies the model/runtime/native libraries are packaged, and uploads both as workflow artifacts.
+- Builds only `app-debug.apk`, verifies the model/runtime/native libraries and offline permissions, and uploads that single installable debug APK. The unsigned release APK is not built.
 
 Manual prerequisites: JDK 17, Gradle 8.10.2, Android SDK 35, NDK 27.0.12077973, Zig 0.13.0, stable Rust with `aarch64-linux-android` target, `cargo-ndk`, and Python 3.11 for the existing YOLO export step.
 
