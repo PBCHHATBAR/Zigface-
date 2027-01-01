@@ -146,7 +146,7 @@ jobs:
           set -euo pipefail
           gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath > "$RUNNER_TEMP/aadhaar-dependencies.txt"
           grep -q "com.microsoft.onnxruntime:onnxruntime-android:1.24.3" "$RUNNER_TEMP/aadhaar-dependencies.txt"
-          if grep -Eiq "com\\.google\\.mlkit|google-cloud-vision|google\\.api\\.services:vision" "$RUNNER_TEMP/aadhaar-dependencies.txt"; then
+          if grep -Eiq "com\\.google\\.mlkit|google-cloud-vision|google\\.api\\.services:vision|com\\.google\\.android\\.gms:play-services-vision" "$RUNNER_TEMP/aadhaar-dependencies.txt"; then
             echo "Cloud or ML Kit OCR dependency must not be present."
             exit 1
           fi
@@ -175,8 +175,13 @@ jobs:
             unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_rtl.onnx"
             unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_world.onnx"
             unzip -l "$APK" | grep -q "assets/ocria-nano-1/LICENSE"
-            if unzip -l "$APK" | grep -Eiq "mlkit|text-recognition|googlevision"; then
-              echo "Unexpected cloud/ML Kit OCR component found in $APK"
+            # Inspect archive entry paths for actual OCR SDK packages. Do not
+            # reject the historical module directory name ("googlevision") or
+            # harmless metadata strings; Gradle's resolved runtime graph is
+            # checked separately above.
+            if unzip -Z1 "$APK" | grep -Eiq '(^|/)(com/google/mlkit|com/google/android/gms/vision|com/google/api/services/vision|com/google/cloud/vision)(/|$)'; then
+              echo "Unexpected cloud/ML Kit OCR classes found in $APK"
+              unzip -Z1 "$APK" | grep -Ei '(^|/)(com/google/mlkit|com/google/android/gms/vision|com/google/api/services/vision|com/google/cloud/vision)(/|$)' || true
               exit 1
             fi
             "$AAPT" dump permissions "$APK" > "$RUNNER_TEMP/permissions.txt"
