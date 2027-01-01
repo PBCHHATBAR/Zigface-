@@ -20,7 +20,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     androidResources { noCompress += setOf("tflite", "onnx") }
-    packaging { jniLibs { useLegacyPackaging = false } }
+    // Extract JNI libraries so the Rust bridge can dlopen ONNX Runtime by absolute path.
+    packaging { jniLibs { useLegacyPackaging = true } }
     buildTypes {
         release {
             isMinifyEnabled = true
