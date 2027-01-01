@@ -2,7 +2,11 @@ use image::RgbImage;
 use jni::objects::{JByteArray, JObject, JString};
 use jni::sys::{jint, jstring};
 use jni::JNIEnv;
-use oar_ocr::oarocr::OAROCRBuilder;
+use oar_ocr::oarocr::{
+    CtcDecoding, CropStrategy, DbGeometry, DetectionPreprocessing, OAROCRBuilder,
+    PageOrientation, ReadingOrder, RecognitionPreprocessing,
+};
+use oar_ocr::predictors::TextDetectionConfig;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 
@@ -51,6 +55,23 @@ fn init_engine(model_dir: &str, runtime_path: &str) -> Result<(), String> {
         model_dir.join("rec_latin.onnx"),
         model_dir.join("rec_latin.charset.json"),
     )
+    // Keep OCRia-nano's Latin recognizer preprocessing while omitting its
+    // optional script router and the CJK/RTL/world recognizer models.
+    .text_detection_config(TextDetectionConfig {
+        score_threshold: 0.5,
+        box_threshold: 0.6,
+        limit_side_len: Some(1600),
+        ..TextDetectionConfig::default()
+    })
+    .detection_preprocessing(DetectionPreprocessing::AreaLongSide)
+    .db_geometry(DbGeometry::LineKernels)
+    .recognition_preprocessing(RecognitionPreprocessing::GrayBuckets)
+    .ctc_decoding(CtcDecoding::GraphArgmax)
+    .region_batch_size(32)
+    .crop_strategy(CropStrategy::UprightCubic)
+    .split_column_gutters(true)
+    .page_orientation(PageOrientation::LineShapes)
+    .reading_order(ReadingOrder::Detector)
     .build()
     .map_err(|e| format!("Could not load OCRia-nano-1 English models: {e}"))?;
 
