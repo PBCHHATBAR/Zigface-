@@ -509,49 +509,6 @@ class MainActivity : ComponentActivity() {
         if (value.isNotBlank() && input.text.toString().isBlank()) input.setText(value)
     }
 
-    private fun recognizeGoogleVision(bitmap: Bitmap): String {
-        val bytes = ByteArrayOutputStream().use { output ->
-            var quality = 90
-            bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)
-            var result = output.toByteArray()
-            while (result.size > 4_500_000 && quality > 70) {
-                quality -= 5
-                output.reset()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)
-                result = output.toByteArray()
-            }
-            require(result.size <= 5 * 1024 * 1024) { "Cropped image is larger than the 5 MB OCR limit." }
-            result
-        }
-        val connection = (URL(gatewayUrl + "/v1/ocr").openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 60_000
-            doOutput = true
-            setRequestProperty("Authorization", "Bearer " + gatewayToken)
-            setRequestProperty("Content-Type", "image/jpeg")
-            setRequestProperty("Accept", "application/json")
-            setFixedLengthStreamingMode(bytes.size)
-        }
-        try {
-            connection.outputStream.use { it.write(bytes) }
-            val code = connection.responseCode
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (code !in 200..299) {
-                val detail = try {
-                    JSONObject(response).optString("detail", "Google Vision request failed.")
-                } catch (_: Exception) {
-                    "Google Vision request failed with HTTP " + code
-                }
-                throw IllegalStateException(detail)
-            }
-            return JSONObject(response).optString("text", "").trim()
-        } finally {
-            connection.disconnect()
-        }
-    }
-
     private fun decodeUpright(file: File): Bitmap {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.absolutePath, bounds)
