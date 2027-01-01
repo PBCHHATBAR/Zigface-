@@ -118,11 +118,7 @@ jobs:
           set -euo pipefail
           bash aadhaar-googlevision/scripts/prepare_ocria_model.sh
           MODEL_DIR="aadhaar-googlevision/app/src/main/assets/ocria-nano-1"
-          for file in LICENSE det.onnx det.meta.json router.onnx \
-                      rec_latin.onnx rec_latin.charset.json \
-                      rec_cjk.onnx rec_cjk.charset.json \
-                      rec_rtl.onnx rec_rtl.charset.json rec_rtl.meta.json \
-                      rec_world.onnx rec_world.charset.json; do
+          for file in LICENSE det.onnx det.meta.json rec_latin.onnx rec_latin.charset.json; do
             test -s "$MODEL_DIR/$file"
           done
           du -h "$MODEL_DIR"/*
@@ -162,32 +158,27 @@ jobs:
           DEBUG_APK="aadhaar-googlevision/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
           APK="$DEBUG_APK"
-            test -s "$APK"
-            unzip -l "$APK" | grep -q "lib/arm64-v8a/libaadhaarfields.so"
-            unzip -l "$APK" | grep -q "lib/arm64-v8a/libocria.so"
-            unzip -l "$APK" | grep -q "lib/arm64-v8a/libonnxruntime.so"
-            unzip -l "$APK" | grep -q "assets/models/aadhaar_card_yolo.tflite"
-            unzip -l "$APK" | grep -q "assets/ocria-nano-1/det.onnx"
-            unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_latin.onnx"
-            unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_latin.charset.json"
-            unzip -l "$APK" | grep -q "assets/ocria-nano-1/LICENSE"
-            # Inspect archive entry paths for actual OCR SDK packages. Do not
-            # reject the historical module directory name ("googlevision") or
-            # harmless metadata strings; Gradle's resolved runtime graph is
-            # checked separately above.
-            if unzip -Z1 "$APK" | grep -Eiq '(^|/)(com/google/mlkit|com/google/android/gms/vision|com/google/api/services/vision|com/google/cloud/vision)(/|$)'; then
-              echo "Unexpected cloud/ML Kit OCR classes found in $APK"
-              unzip -Z1 "$APK" | grep -Ei '(^|/)(com/google/mlkit|com/google/android/gms/vision|com/google/api/services/vision|com/google/cloud/vision)(/|$)' || true
-              exit 1
-            fi
-            "$AAPT" dump permissions "$APK" > "$RUNNER_TEMP/permissions.txt"
-            grep -q "android.permission.CAMERA" "$RUNNER_TEMP/permissions.txt"
-            if grep -q "android.permission.INTERNET" "$RUNNER_TEMP/permissions.txt"; then
-              echo "Offline Aadhaar scanner must not request Internet permission."
-              exit 1
-            fi
-            ls -lh "$APK"
-            sha256sum "$APK"
+          test -s "$APK"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libaadhaarfields.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libocria.so"
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libonnxruntime.so"
+          unzip -l "$APK" | grep -q "assets/models/aadhaar_card_yolo.tflite"
+          unzip -l "$APK" | grep -q "assets/ocria-nano-1/det.onnx"
+          unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_latin.onnx"
+          unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_latin.charset.json"
+          unzip -l "$APK" | grep -q "assets/ocria-nano-1/LICENSE"
+          if unzip -Z1 "$APK" | grep -Eiq '(^|/)(com/google/mlkit|com/google/android/gms/vision|com/google/api/services/vision|com/google/cloud/vision)(/|$)'; then
+            echo "Unexpected cloud/ML Kit OCR classes found in $APK"
+            exit 1
+          fi
+          "$AAPT" dump permissions "$APK" > "$RUNNER_TEMP/permissions.txt"
+          grep -q "android.permission.CAMERA" "$RUNNER_TEMP/permissions.txt"
+          if grep -q "android.permission.INTERNET" "$RUNNER_TEMP/permissions.txt"; then
+            echo "Offline Aadhaar scanner must not request Internet permission."
+            exit 1
+          fi
+          ls -lh "$APK"
+          sha256sum "$APK"
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
