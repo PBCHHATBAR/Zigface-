@@ -31,8 +31,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
+import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -84,9 +86,14 @@ class MainActivity : ComponentActivity() {
     private lateinit var genderSpinner: Spinner
 
     private var imageCapture: ImageCapture? = null
+    private var imageAnalysis: ImageAnalysis? = null
+    private lateinit var detectionOverlay: CardDetectionOverlay
     private var detector: YoloCardDetector? = null
+    private val detectorLock = Any()
     private val cameraExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
     private val ocrExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    @Volatile private var lastAnalysisAt = 0L
     @Volatile private var ocrReady = false
     private var currentSide = "FRONT"
     private var frontPhoto: Bitmap? = null
@@ -176,7 +183,8 @@ class MainActivity : ComponentActivity() {
             implementationMode = PreviewView.ImplementationMode.PERFORMANCE
         }
         cameraFrame.addView(previewView, FrameLayout.LayoutParams(-1, -1))
-        cameraFrame.addView(CardGuideView(this), FrameLayout.LayoutParams(-1, -1))
+        detectionOverlay = CardDetectionOverlay(this)
+        cameraFrame.addView(detectionOverlay, FrameLayout.LayoutParams(-1, -1))
         previewCard.addView(cameraFrame, LinearLayout.LayoutParams(-1, dp(226)))
         val previewCaption = text("Align the complete card inside the frame", 12f, "#E5EDF8")
         previewCaption.gravity = Gravity.CENTER
@@ -314,14 +322,28 @@ class MainActivity : ComponentActivity() {
                 val preview = Preview.Builder().build().also {
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
+                val rotation = previewView.display?.rotation ?: android.view.Surface.ROTATION_0
                 val capture = ImageCapture.Builder()
-                    .setTargetRotation(android.view.Surface.ROTATION_0)
+                    .setTargetRotation(rotation)
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .setJpegQuality(93)
                     .build()
                 imageCapture = capture
+
+                // Analyse low-resolution camera frames continuously. The detected
+                // coordinates are transformed to the visible PreviewView crop.
+                val analysis = ImageAnalysis.Builder()
+                    .setTargetResolution(android.util.Size(640, 480))
+                    .setTargetRotation(rotation)
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                analysis.setAnalyzer(analysisExecutor) { frame -> analyzeCardFrame(frame) }
+                imageAnalysis = analysis
+
                 provider.unbindAll()
-                provider.bindToLifecycle(this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture)
+                provider.bindToLifecycle(
+                    this, CameraSelector.DEFAULT_BACK_CAMERA, preview, capture, analysis
+                )
                 statusText.text = if (ocrReady) {
                     "Camera ready. Align the card, then scan."
                 } else {
@@ -331,6 +353,79 @@ class MainActivity : ComponentActivity() {
                 statusText.text = "Camera error: " + (error.message ?: "Unable to start camera.")
             }
         }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun getCardDetector(): YoloCardDetector = synchronized(detectorLock) {
+        detector ?: YoloCardDetector(this).also { detector = it }
+    }
+
+    private fun analyzeCardFrame(frame: ImageProxy) {
+        var bitmap: Bitmap? = null
+        var upright: Bitmap? = null
+        try {
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (now - lastAnalysisAt < 180L) return
+            lastAnalysisAt = now
+
+            bitmap = imageProxyToBitmap(frame)
+            val degrees = frame.imageInfo.rotationDegrees
+            upright = if (degrees == 0) bitmap else {
+                val matrix = android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }
+                Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+            }
+            if (upright !== bitmap) bitmap.recycle()
+
+            val bounds = getCardDetector().detectBounds(upright)
+            detectionOverlay.setDetection(bounds, upright.width, upright.height)
+        } catch (_: Exception) {
+            detectionOverlay.setDetection(null, 0, 0)
+        } finally {
+            if (upright != null && !upright.isRecycled) upright.recycle()
+            else if (bitmap != null && !bitmap.isRecycled) bitmap.recycle()
+            frame.close()
+        }
+    }
+
+    /** Convert CameraX YUV_420_888 frames to RGB without JPEG encode/decode overhead. */
+    private fun imageProxyToBitmap(frame: ImageProxy): Bitmap {
+        val width = frame.width
+        val height = frame.height
+        val planes = frame.planes
+        require(planes.size >= 3) { "Camera did not provide YUV image planes." }
+        val yPlane = planes[0]
+        val uPlane = planes[1]
+        val vPlane = planes[2]
+        val yBuffer = yPlane.buffer.duplicate()
+        val uBuffer = uPlane.buffer.duplicate()
+        val vBuffer = vPlane.buffer.duplicate()
+        val yBase = yBuffer.position()
+        val uBase = uBuffer.position()
+        val vBase = vBuffer.position()
+        val yRow = yPlane.rowStride
+        val uRow = uPlane.rowStride
+        val vRow = vPlane.rowStride
+        val yPixel = yPlane.pixelStride
+        val uPixel = uPlane.pixelStride
+        val vPixel = vPlane.pixelStride
+        val output = IntArray(width * height)
+        var index = 0
+
+        for (row in 0 until height) {
+            val chromaRowU = (row shr 1) * uRow
+            val chromaRowV = (row shr 1) * vRow
+            val lumaRow = row * yRow
+            for (col in 0 until width) {
+                val yy = (yBuffer.get(yBase + lumaRow + col * yPixel).toInt() and 0xff)
+                val uu = (uBuffer.get(uBase + chromaRowU + (col shr 1) * uPixel).toInt() and 0xff) - 128
+                val vv = (vBuffer.get(vBase + chromaRowV + (col shr 1) * vPixel).toInt() and 0xff) - 128
+                val y = (yy - 16).coerceAtLeast(0)
+                val red = ((298 * y + 409 * vv + 128) shr 8).coerceIn(0, 255)
+                val green = ((298 * y - 100 * uu - 208 * vv + 128) shr 8).coerceIn(0, 255)
+                val blue = ((298 * y + 516 * uu + 128) shr 8).coerceIn(0, 255)
+                output[index++] = Color.rgb(red, green, blue)
+            }
+        }
+        return Bitmap.createBitmap(output, width, height, Bitmap.Config.ARGB_8888)
     }
 
     private fun initializeOcria() {
@@ -424,9 +519,8 @@ class MainActivity : ComponentActivity() {
                 try {
                     source = decodeUpright(file)
                     runOnUiThread { statusText.text = "Detecting card boundary with YOLO nano…" }
-                    card = (detector ?: YoloCardDetector(this@MainActivity).also { detector = it })
-                        .detectAndCrop(source)
-                        ?: throw IllegalStateException("Card not detected. Place the complete card inside the frame and retry.")
+                    card = getCardDetector().detectAndCrop(source)
+                        ?: throw IllegalStateException("Card not detected. Place the complete card inside the green boundary and retry.")
 
                     if (side == "FRONT") {
                         frontPhoto?.recycle()
@@ -746,34 +840,82 @@ class MainActivity : ComponentActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onDestroy() {
-        detector?.close()
+        imageAnalysis?.clearAnalyzer()
+        analysisExecutor.shutdownNow()
+        cameraExecutor.shutdownNow()
+        ocrExecutor.shutdownNow()
+        synchronized(detectorLock) {
+            detector?.close()
+            detector = null
+        }
         frontPhoto?.recycle()
         backPhoto?.recycle()
         portraitPhoto?.recycle()
-        cameraExecutor.shutdownNow()
-        ocrExecutor.shutdownNow()
         store.close()
         super.onDestroy()
     }
 }
 
-private class CardGuideView(context: android.content.Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+private class CardDetectionOverlay(context: android.content.Context) : View(context) {
+    @Volatile private var detectedBounds: RectF? = null
+    @Volatile private var sourceWidth = 0
+    @Volatile private var sourceHeight = 0
+    private val density = resources.displayMetrics.density
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(34, 197, 94)
         style = Paint.Style.STROKE
-        strokeWidth = 2.5f * resources.displayMetrics.density
+        strokeWidth = 3.2f * density
     }
+    private val labelBackgroundPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.rgb(22, 163, 74)
+        style = Paint.Style.FILL
+    }
+    private val labelTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = 12f * density
+        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+    }
+
+    fun setDetection(bounds: RectF?, imageWidth: Int, imageHeight: Int) {
+        detectedBounds = bounds?.let { RectF(it) }
+        sourceWidth = imageWidth
+        sourceHeight = imageHeight
+        postInvalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
-        val margin = 22f * resources.displayMetrics.density
-        val width = measuredWidth - 2 * margin
-        val height = width / 1.586f
-        val top = (measuredHeight - height) / 2f
-        canvas.drawRoundRect(
-            RectF(margin, top, measuredWidth - margin, top + height),
-            14f * resources.displayMetrics.density,
-            14f * resources.displayMetrics.density,
-            paint
+        val bounds = detectedBounds ?: return
+        val imageWidth = sourceWidth
+        val imageHeight = sourceHeight
+        if (imageWidth <= 0 || imageHeight <= 0 || width <= 0 || height <= 0) return
+
+        // PreviewView uses FILL_CENTER: apply the same center-crop transform
+        // from the rotated analysis frame to the camera preview surface.
+        val scale = max(width.toFloat() / imageWidth, height.toFloat() / imageHeight)
+        val dx = (width - imageWidth * scale) / 2f
+        val dy = (height - imageHeight * scale) / 2f
+        val displayRect = RectF(
+            dx + bounds.left * scale,
+            dy + bounds.top * scale,
+            dx + bounds.right * scale,
+            dy + bounds.bottom * scale
         )
+        val corner = 12f * density
+        canvas.drawRoundRect(displayRect, corner, corner, borderPaint)
+
+        val label = "CARD DETECTED"
+        val labelPadding = 8f * density
+        val labelHeight = 24f * density
+        val textWidth = labelTextPaint.measureText(label)
+        val left = displayRect.left.coerceIn(0f, (width - textWidth - 2 * labelPadding).coerceAtLeast(0f))
+        val top = (displayRect.top - labelHeight - 5f * density).coerceAtLeast(0f)
+        val labelRect = RectF(
+            left, top,
+            (left + textWidth + 2 * labelPadding).coerceAtMost(width.toFloat()),
+            (top + labelHeight).coerceAtMost(height.toFloat())
+        )
+        canvas.drawRoundRect(labelRect, 6f * density, 6f * density, labelBackgroundPaint)
+        canvas.drawText(label, labelRect.left + labelPadding, labelRect.bottom - 7f * density, labelTextPaint)
     }
 }
