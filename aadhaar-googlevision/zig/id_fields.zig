@@ -123,7 +123,7 @@ fn parseDateAfterLabel(input: []const u8, out: *Fixed) bool {
 }
 
 fn isNameCandidate(line: []const u8) bool {
-    const value = std.mem.trim(u8, line, " \\t\\r:|-");
+    const value = std.mem.trim(u8, line, " \t\r:|-");
     if (value.len < 2 or value.len > 80) return false;
     var letters: usize = 0;
     var words: usize = 0;
@@ -133,7 +133,7 @@ fn isNameCandidate(line: []const u8) bool {
             letters += 1;
             if (!in_word) words += 1;
             in_word = true;
-        } else if (ch == ' ' or ch == '\\t' or ch == '.' or ch == '\\'' or ch == '-') {
+        } else if (ch == ' ' or ch == '\t' or ch == '.' or ch == 39 or ch == '-') {
             in_word = false;
         } else return false;
     }
@@ -156,12 +156,12 @@ fn isNameNoise(upper: []const u8) bool {
 }
 
 fn getName(input: []const u8, out: *Fixed) void {
-    var lines = std.mem.splitScalar(u8, input, '\\n');
+    var lines = std.mem.splitScalar(u8, input, '\n');
     var pending_name = false;
     var fallback: ?[]const u8 = null;
 
     while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \\t\\r");
+        const line = std.mem.trim(u8, raw, " \t\r");
         if (line.len == 0) continue;
 
         var upper_buf: [512]u8 = undefined;
@@ -170,7 +170,7 @@ fn getName(input: []const u8, out: *Fixed) void {
 
         if (std.mem.indexOf(u8, upper, "NAME")) |at| {
             const after = at + "NAME".len;
-            const tail = std.mem.trim(u8, line[@min(line.len, after)..], " \\t:-|");
+            const tail = std.mem.trim(u8, line[@min(line.len, after)..], " \t:-|");
             if (isNameCandidate(tail) and !isNameNoise(tail)) {
                 out.set(tail);
                 return;
@@ -213,10 +213,10 @@ fn hasAsciiWord(upper: []const u8, word: []const u8) bool {
 }
 
 fn parseGender(input: []const u8, out: *Fixed) void {
-    var lines = std.mem.splitScalar(u8, input, '\\n');
+    var lines = std.mem.splitScalar(u8, input, '\n');
     var pending_gender = false;
     while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \\t\\r");
+        const line = std.mem.trim(u8, raw, " \t\r");
         if (line.len == 0) continue;
         var upper_buf: [512]u8 = undefined;
         const n = upperAscii(line, &upper_buf);
@@ -237,7 +237,7 @@ fn parseGender(input: []const u8, out: *Fixed) void {
         if (hasAsciiWord(upper, "GENDER")) {
             pending_gender = true;
             if (std.mem.indexOf(u8, upper, "GENDER")) |at| {
-                const tail = std.mem.trim(u8, line[@min(line.len, at + "GENDER".len)..], " \\t-:");
+                const tail = std.mem.trim(u8, line[@min(line.len, at + "GENDER".len)..], " \t-:");
                 if (tail.len > 0) {
                     const first = std.ascii.toUpper(tail[0]);
                     if (first == 'F') {
@@ -417,20 +417,19 @@ test "back scan extracts address and does not populate front side fields" {
 }
 
 test "unlabelled English name is extracted below the Aadhaar header" {
-    const parsed = parse("GOVERNMENT OF INDIA\\nRAMESH KUMAR PATEL\\nDOB: 09/11/1990\\nGender: Male\\nAADHAAR");
+    const parsed = parse("GOVERNMENT OF INDIA\nRAMESH KUMAR PATEL\nDOB: 09/11/1990\nGender: Male\nAADHAAR");
     try std.testing.expectEqualStrings("RAMESH KUMAR PATEL", parsed.name.slice());
     try std.testing.expectEqualStrings("Male", parsed.gender.slice());
 }
 test "gender accepts a one-letter English value after the label" {
-    const parsed = parse("AADHAAR\\n123456789012\\nDOB: 09/11/1990\\nGENDER: F");
+    const parsed = parse("AADHAAR\n123456789012\nDOB: 09/11/1990\nGENDER: F");
     try std.testing.expectEqualStrings("Female", parsed.gender.slice());
 }
 test "English gender tokens do not confuse female with male" {
-    const parsed = parse("AADHAAR\\n123456789012\\nGENDER\\nFEMALE");
+    const parsed = parse("AADHAAR\n123456789012\nGENDER\nFEMALE");
     try std.testing.expectEqualStrings("Female", parsed.gender.slice());
 }
-
 test "gender accepts values on the same line without a colon" {
-    const parsed = parse("AADHAAR\\n123456789012\\nGENDER F");
+    const parsed = parse("AADHAAR\n123456789012\nGENDER F");
     try std.testing.expectEqualStrings("Female", parsed.gender.slice());
 }
