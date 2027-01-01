@@ -122,29 +122,142 @@ fn parseDateAfterLabel(input: []const u8, out: *Fixed) bool {
     return false;
 }
 
+fn isNameCandidate(line: []const u8) bool {
+    const value = std.mem.trim(u8, line, " \\t\\r:|-");
+    if (value.len < 2 or value.len > 80) return false;
+    var letters: usize = 0;
+    var words: usize = 0;
+    var in_word = false;
+    for (value) |ch| {
+        if (std.ascii.isAlphabetic(ch)) {
+            letters += 1;
+            if (!in_word) words += 1;
+            in_word = true;
+        } else if (ch == ' ' or ch == '\\t' or ch == '.' or ch == '\\'' or ch == '-') {
+            in_word = false;
+        } else return false;
+    }
+    return letters >= 2 and words <= 7;
+}
+
+fn isNameNoise(upper: []const u8) bool {
+    const noise = [_][]const u8{
+        "GOVERNMENT", "INDIA", "AADHAAR", "AADHAR", "UIDAI",
+        "UNIQUE", "IDENTIFICATION", "AUTHORITY", "DATE OF BIRTH",
+        "DOB", "YEAR OF BIRTH", "GENDER", "MALE", "FEMALE",
+        "TRANSGENDER", "ADDRESS", "ENROLMENT", "ENROLLMENT",
+        "VID", "HELP", "WWW.", "SIGNATURE", "DOWNLOAD",
+        "MY AADHAAR", "MERAAADHAAR", "ISSUED",
+    };
+    for (noise) |token| {
+        if (has(upper, token)) return true;
+    }
+    return false;
+}
+
 fn getName(input: []const u8, out: *Fixed) void {
-    var lines = std.mem.splitScalar(u8, input, '\n');
-    var pending = false;
+    var lines = std.mem.splitScalar(u8, input, '\\n');
+    var pending_name = false;
+    var fallback: ?[]const u8 = null;
+
     while (lines.next()) |raw| {
-        const line = std.mem.trim(u8, raw, " \t\r");
+        const line = std.mem.trim(u8, raw, " \\t\\r");
+        if (line.len == 0) continue;
+
+        var upper_buf: [512]u8 = undefined;
+        const n = upperAscii(line, &upper_buf);
+        const upper = upper_buf[0..n];
+
+        if (std.mem.indexOf(u8, upper, "NAME")) |at| {
+            const after = at + "NAME".len;
+            const tail = std.mem.trim(u8, line[@min(line.len, after)..], " \\t:-|");
+            if (isNameCandidate(tail) and !isNameNoise(tail)) {
+                out.set(tail);
+                return;
+            }
+            pending_name = true;
+            continue;
+        }
+
+        if (isNameNoise(upper)) {
+            if (pending_name and (has(upper, "DOB") or has(upper, "GENDER") or
+                has(upper, "ADDRESS") or has(upper, "AADHAAR") or has(upper, "UIDAI")))
+            {
+                pending_name = false;
+            }
+            continue;
+        }
+
+        if (isNameCandidate(line)) {
+            if (pending_name) {
+                out.set(line);
+                return;
+            }
+            if (fallback == null) fallback = line;
+        }
+    }
+
+    if (fallback) |candidate| out.set(candidate);
+}
+
+fn hasAsciiWord(upper: []const u8, word: []const u8) bool {
+    var search_from: usize = 0;
+    while (std.mem.indexOfPos(u8, upper, search_from, word)) |at| {
+        const before_ok = at == 0 or !std.ascii.isAlphabetic(upper[at - 1]);
+        const end = at + word.len;
+        const after_ok = end >= upper.len or !std.ascii.isAlphabetic(upper[end]);
+        if (before_ok and after_ok) return true;
+        search_from = at + 1;
+    }
+    return false;
+}
+
+fn parseGender(input: []const u8, out: *Fixed) void {
+    var lines = std.mem.splitScalar(u8, input, '\\n');
+    var pending_gender = false;
+    while (lines.next()) |raw| {
+        const line = std.mem.trim(u8, raw, " \\t\\r");
         if (line.len == 0) continue;
         var upper_buf: [512]u8 = undefined;
         const n = upperAscii(line, &upper_buf);
-        const u = upper_buf[0..n];
-        if (has(u, "NAME") or has(line, "નામ") or has(line, "नाम")) {
-            if (std.mem.indexOfScalar(u8, line, ':')) |pos| {
-                const tail = std.mem.trim(u8, line[pos + 1 ..], " \t-:");
-                if (tail.len >= 3 and tail.len <= 80) out.set(tail);
+        const upper = upper_buf[0..n];
+
+        if (hasAsciiWord(upper, "FEMALE")) {
+            out.set("Female");
+            return;
+        }
+        if (hasAsciiWord(upper, "TRANSGENDER") or hasAsciiWord(upper, "OTHER")) {
+            out.set("Other");
+            return;
+        }
+        if (hasAsciiWord(upper, "MALE")) {
+            out.set("Male");
+            return;
+        }
+        if (hasAsciiWord(upper, "GENDER")) {
+            pending_gender = true;
+            if (std.mem.indexOfScalar(u8, line, ':')) |at| {
+                const tail = std.mem.trim(u8, line[at + 1 ..], " \\t-:");
+                if (tail.len > 0) {
+                    const first = std.ascii.toUpper(tail[0]);
+                    if (first == 'F') {
+                        out.set("Female");
+                        return;
+                    }
+                    if (first == 'M') {
+                        out.set("Male");
+                        return;
+                    }
+                }
             }
-            pending = out.empty();
             continue;
         }
-        if (pending and !has(u, "GOVERNMENT") and !has(u, "INDIA") and
-            !has(u, "AADHAAR") and !has(u, "DOB") and !has(u, "MALE") and
-            !has(u, "FEMALE") and !has(u, "ADDRESS") and line.len <= 80)
-        {
-            out.set(line);
-            pending = false;
+        if (pending_gender) {
+            if (line.len == 1 and (upper[0] == 'F' or upper[0] == 'M')) {
+                out.set(if (upper[0] == 'F') "Female" else "Male");
+                return;
+            }
+            pending_gender = false;
         }
     }
 }
@@ -216,12 +329,15 @@ fn parse(input: []const u8) Fields {
     }
 
     _ = parseDateAfterLabel(upper, &fields.dob);
-    if (has(upper, "FEMALE") or has(input, "સ્ત્રી") or has(input, "महिला")) {
-        fields.gender.set("Female");
-    } else if (has(upper, "TRANSGENDER") or has(input, "અન્ય")) {
-        fields.gender.set("Other");
-    } else if (has(upper, "MALE") or has(input, "પુરુષ") or has(input, "पुरुष")) {
-        fields.gender.set("Male");
+    parseGender(input, &fields.gender);
+    if (fields.gender.empty()) {
+        if (has(input, "સ્ત્રી") or has(input, "महिला")) {
+            fields.gender.set("Female");
+        } else if (has(input, "અન્ય")) {
+            fields.gender.set("Other");
+        } else if (has(input, "પુરુષ") or has(input, "पुरुष")) {
+            fields.gender.set("Male");
+        }
     }
     getName(input, &fields.name);
     return fields;
@@ -298,4 +414,18 @@ test "back scan extracts address and does not populate front side fields" {
     try std.testing.expect(parsed.gender.empty());
     try std.testing.expect(parsed.name.empty());
     try std.testing.expect(has(parsed.address.slice(), "RAMESH PATEL"));
+}
+
+test "unlabelled English name is extracted below the Aadhaar header" {
+    const parsed = parse("GOVERNMENT OF INDIA\\nRAMESH KUMAR PATEL\\nDOB: 09/11/1990\\nGender: Male\\nAADHAAR");
+    try std.testing.expectEqualStrings("RAMESH KUMAR PATEL", parsed.name.slice());
+    try std.testing.expectEqualStrings("Male", parsed.gender.slice());
+}
+test "gender accepts a one-letter English value after the label" {
+    const parsed = parse("AADHAAR\\n123456789012\\nDOB: 09/11/1990\\nGENDER: F");
+    try std.testing.expectEqualStrings("Female", parsed.gender.slice());
+}
+test "English gender tokens do not confuse female with male" {
+    const parsed = parse("AADHAAR\\n123456789012\\nGENDER\\nFEMALE");
+    try std.testing.expectEqualStrings("Female", parsed.gender.slice());
 }
