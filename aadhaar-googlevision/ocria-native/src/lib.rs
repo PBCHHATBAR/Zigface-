@@ -43,9 +43,16 @@ fn init_engine(model_dir: &str, runtime_path: &str) -> Result<(), String> {
     oar_ocr::core::inference::set_ort_environment(runtime)
         .map_err(|e| format!("Could not install ONNX Runtime environment: {e}"))?;
 
-    let ocr = OAROCRBuilder::ocria_nano_from_dir(model_dir)
-        .build()
-        .map_err(|e| format!("Could not load OCRia-nano-1 models: {e}"))?;
+    // Aadhaar cards use Latin/English OCR only. Build the primary Latin
+    // recognizer directly so no script router or CJK/RTL/world recognizers load.
+    let model_dir = Path::new(model_dir);
+    let ocr = OAROCRBuilder::new(
+        model_dir.join("det.onnx"),
+        model_dir.join("rec_latin.onnx"),
+        model_dir.join("rec_latin.charset.json"),
+    )
+    .build()
+    .map_err(|e| format!("Could not load OCRia-nano-1 English models: {e}"))?;
 
     *slot = Some(ocr);
     Ok(())
