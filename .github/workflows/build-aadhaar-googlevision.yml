@@ -157,6 +157,7 @@ jobs:
           set -euo pipefail
           DEBUG_APK="aadhaar-googlevision/app/build/outputs/apk/debug/app-debug.apk"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
           APK="$DEBUG_APK"
           test -s "$APK"
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libaadhaarfields.so"
@@ -167,6 +168,11 @@ jobs:
           unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_latin.onnx"
           unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_latin.charset.json"
           unzip -l "$APK" | grep -q "assets/ocria-nano-1/LICENSE"
+          if unzip -Z1 "$APK" | grep -Eiq "assets/ocria-nano-1/(router|rec_cjk|rec_rtl|rec_world)"; then
+            echo "Non-English OCR recognizers must not be packaged in the debug APK."
+            exit 1
+          fi
+          "$APKSIGNER" verify "$APK"
           if unzip -Z1 "$APK" | grep -Eiq '(^|/)(com/google/mlkit|com/google/android/gms/vision|com/google/api/services/vision|com/google/cloud/vision)(/|$)'; then
             echo "Unexpected cloud/ML Kit OCR classes found in $APK"
             exit 1
@@ -180,7 +186,7 @@ jobs:
           ls -lh "$APK"
           sha256sum "$APK"
 
-      - name: Upload APKs
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: Aadhaar-English-OCR-Debug-APK
