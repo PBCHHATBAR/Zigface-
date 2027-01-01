@@ -1,4 +1,4 @@
-name: Build Aadhaar OCRia Nano Offline APK
+name: Build Aadhaar English OCR Debug APK
 
 on:
   push:
@@ -151,29 +151,25 @@ jobs:
             exit 1
           fi
 
-      - name: Build debug and release APKs
+      - name: Build debug APK only
         working-directory: aadhaar-googlevision
-        run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
+        run: gradle --no-daemon --stacktrace :app:assembleDebug
 
       - name: Verify APK contents and offline permissions
         shell: bash
         run: |
           set -euo pipefail
           DEBUG_APK="aadhaar-googlevision/app/build/outputs/apk/debug/app-debug.apk"
-          RELEASE_APK="aadhaar-googlevision/app/build/outputs/apk/release/app-release-unsigned.apk"
           AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
-          for APK in "$DEBUG_APK" "$RELEASE_APK"; do
+          APK="$DEBUG_APK"
             test -s "$APK"
             unzip -l "$APK" | grep -q "lib/arm64-v8a/libaadhaarfields.so"
             unzip -l "$APK" | grep -q "lib/arm64-v8a/libocria.so"
             unzip -l "$APK" | grep -q "lib/arm64-v8a/libonnxruntime.so"
             unzip -l "$APK" | grep -q "assets/models/aadhaar_card_yolo.tflite"
             unzip -l "$APK" | grep -q "assets/ocria-nano-1/det.onnx"
-            unzip -l "$APK" | grep -q "assets/ocria-nano-1/router.onnx"
             unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_latin.onnx"
-            unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_cjk.onnx"
-            unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_rtl.onnx"
-            unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_world.onnx"
+            unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_latin.charset.json"
             unzip -l "$APK" | grep -q "assets/ocria-nano-1/LICENSE"
             # Inspect archive entry paths for actual OCR SDK packages. Do not
             # reject the historical module directory name ("googlevision") or
@@ -192,14 +188,12 @@ jobs:
             fi
             ls -lh "$APK"
             sha256sum "$APK"
-          done
 
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: Aadhaar-OCRia-Nano-Offline-ARM64-APKs
+          name: Aadhaar-English-OCR-Debug-APK
           path: |
             aadhaar-googlevision/app/build/outputs/apk/debug/app-debug.apk
-            aadhaar-googlevision/app/build/outputs/apk/release/app-release-unsigned.apk
           if-no-files-found: error
           retention-days: 14
