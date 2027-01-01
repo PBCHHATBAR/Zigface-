@@ -1,8 +1,8 @@
-name: Build Aadhaar Google Vision Only APK
+name: Build Aadhaar OCRia Nano Offline APK
 
 on:
   push:
-    branches: [feature/google-vision-aadhaar-only]
+    branches: [feature/ocria-nano-aadhaar-offline]
     paths:
       - "aadhaar-googlevision/**"
       - ".github/workflows/build-aadhaar-googlevision.yml"
@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: aadhaar-googlevision-\${{ github.ref }}
+  group: aadhaar-ocria-nano-\${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -24,7 +24,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -57,11 +57,21 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"
           test -d "$ANDROID_HOME/ndk/27.0.12077973"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
 
       - name: Set up Zig
         uses: mlugg/setup-zig@v1
         with:
           version: "0.13.0"
+
+      - name: Set up Rust for Android
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        shell: bash
+        run: cargo install cargo-ndk --locked
 
       - name: Test Zig Aadhaar parser
         working-directory: aadhaar-googlevision/zig
@@ -85,6 +95,34 @@ jobs:
           "$NDK_BIN/llvm-readelf" -h "$OUT" | grep -q "AArch64"
           ls -lh "$OUT"
 
+      - name: Build OCRia-nano-1 native Rust JNI library for ARM64
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo ndk -t arm64-v8a -p 29 \
+            -o aadhaar-googlevision/app/src/main/jniLibs \
+            build --release \
+            --manifest-path aadhaar-googlevision/ocria-native/Cargo.toml
+          OUT="aadhaar-googlevision/app/src/main/jniLibs/arm64-v8a/libocria.so"
+          test -s "$OUT"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$OUT" | grep -q "AArch64"
+          ls -lh "$OUT"
+
+      - name: Download pinned OCRia-nano-1 model files
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash aadhaar-googlevision/scripts/prepare_ocria_model.sh
+          MODEL_DIR="aadhaar-googlevision/app/src/main/assets/ocria-nano-1"
+          for file in LICENSE det.onnx det.meta.json router.onnx \
+                      rec_latin.onnx rec_latin.charset.json \
+                      rec_cjk.onnx rec_cjk.charset.json \
+                      rec_rtl.onnx rec_rtl.charset.json rec_rtl.meta.json \
+                      rec_world.onnx rec_world.charset.json; do
+            test -s "$MODEL_DIR/$file"
+          done
+          du -h "$MODEL_DIR"/*
+
       - name: Export YOLO nano card detector to float32 TFLite
         shell: bash
         run: |
@@ -97,17 +135,15 @@ jobs:
           test -s aadhaar-googlevision/app/src/main/assets/models/card_labels.json
           ls -lh aadhaar-googlevision/app/src/main/assets/models/
 
-      - name: Verify Google Vision backend syntax
-        run: python -m py_compile aadhaar-googlevision/backend/main.py
-
-      - name: Verify no ML Kit dependency
+      - name: Verify local OCR dependency graph
         working-directory: aadhaar-googlevision
         shell: bash
         run: |
           set -euo pipefail
           gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath > "$RUNNER_TEMP/aadhaar-dependencies.txt"
-          if grep -Eiq "com\.google\.mlkit|text-recognition" "$RUNNER_TEMP/aadhaar-dependencies.txt"; then
-            echo "ML Kit must not be present in the Google Vision-only app."
+          grep -q "com.microsoft.onnxruntime:onnxruntime-android:1.24.3" "$RUNNER_TEMP/aadhaar-dependencies.txt"
+          if grep -Eiq "com\\.google\\.mlkit|google-cloud-vision|google\\.api\\.services:vision" "$RUNNER_TEMP/aadhaar-dependencies.txt"; then
+            echo "Cloud or ML Kit OCR dependency must not be present."
             exit 1
           fi
 
@@ -115,7 +151,7 @@ jobs:
         working-directory: aadhaar-googlevision
         run: gradle --no-daemon --stacktrace :app:assembleDebug :app:assembleRelease
 
-      - name: Verify APK contents and permissions
+      - name: Verify APK contents and offline permissions
         shell: bash
         run: |
           set -euo pipefail
@@ -125,14 +161,26 @@ jobs:
           for APK in "$DEBUG_APK" "$RELEASE_APK"; do
             test -s "$APK"
             unzip -l "$APK" | grep -q "lib/arm64-v8a/libaadhaarfields.so"
+            unzip -l "$APK" | grep -q "lib/arm64-v8a/libocria.so"
+            unzip -l "$APK" | grep -q "lib/arm64-v8a/libonnxruntime.so"
             unzip -l "$APK" | grep -q "assets/models/aadhaar_card_yolo.tflite"
-            if unzip -l "$APK" | grep -Eiq "mlkit|text-recognition|guj.traineddata"; then
-              echo "Unexpected on-device OCR library found in $APK"
+            unzip -l "$APK" | grep -q "assets/ocria-nano-1/det.onnx"
+            unzip -l "$APK" | grep -q "assets/ocria-nano-1/router.onnx"
+            unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_latin.onnx"
+            unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_cjk.onnx"
+            unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_rtl.onnx"
+            unzip -l "$APK" | grep -q "assets/ocria-nano-1/rec_world.onnx"
+            unzip -l "$APK" | grep -q "assets/ocria-nano-1/LICENSE"
+            if unzip -l "$APK" | grep -Eiq "mlkit|text-recognition|googlevision"; then
+              echo "Unexpected cloud/ML Kit OCR component found in $APK"
               exit 1
             fi
             "$AAPT" dump permissions "$APK" > "$RUNNER_TEMP/permissions.txt"
             grep -q "android.permission.CAMERA" "$RUNNER_TEMP/permissions.txt"
-            grep -q "android.permission.INTERNET" "$RUNNER_TEMP/permissions.txt"
+            if grep -q "android.permission.INTERNET" "$RUNNER_TEMP/permissions.txt"; then
+              echo "Offline Aadhaar scanner must not request Internet permission."
+              exit 1
+            fi
             ls -lh "$APK"
             sha256sum "$APK"
           done
@@ -140,7 +188,7 @@ jobs:
       - name: Upload APKs
         uses: actions/upload-artifact@v4
         with:
-          name: Aadhaar-GoogleVision-Only-ARM64-APKs
+          name: Aadhaar-OCRia-Nano-Offline-ARM64-APKs
           path: |
             aadhaar-googlevision/app/build/outputs/apk/debug/app-debug.apk
             aadhaar-googlevision/app/build/outputs/apk/release/app-release-unsigned.apk
