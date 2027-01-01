@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
             System.loadLibrary("ocria")
         }
         private const val MAX_IMAGE_DIMENSION = 2500
-        private const val OCRIA_REVISION = "53d45fe6803a568deedb081550c2fdb97cc99f97"
+        private const val OCRIA_REVISION = "53d45fe6803a568deedb081550c2fdb97cc99f97-latin-only"
         // Aadhaar card OCR is intentionally English/Latin only.
         // The Zig validator remains bilingual for Gujarati/Hindi address parsing.
         private val OCRIA_MODEL_FILES = listOf(
@@ -367,16 +367,18 @@ class MainActivity : ComponentActivity() {
             if (now - lastAnalysisAt < 180L) return
             lastAnalysisAt = now
 
-            bitmap = imageProxyToBitmap(frame)
+            val rgbFrame = imageProxyToBitmap(frame)
+            bitmap = rgbFrame
             val degrees = frame.imageInfo.rotationDegrees
-            upright = if (degrees == 0) bitmap else {
+            val rotatedFrame = if (degrees == 0) rgbFrame else {
                 val matrix = android.graphics.Matrix().apply { postRotate(degrees.toFloat()) }
-                Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                Bitmap.createBitmap(rgbFrame, 0, 0, rgbFrame.width, rgbFrame.height, matrix, true)
             }
-            if (upright !== bitmap) bitmap.recycle()
+            upright = rotatedFrame
+            if (rotatedFrame !== rgbFrame) rgbFrame.recycle()
 
-            val bounds = getCardDetector().detectBounds(upright)
-            detectionOverlay.setDetection(bounds, upright.width, upright.height)
+            val bounds = getCardDetector().detectBounds(rotatedFrame)
+            detectionOverlay.setDetection(bounds, rotatedFrame.width, rotatedFrame.height)
         } catch (_: Exception) {
             detectionOverlay.setDetection(null, 0, 0)
         } finally {
