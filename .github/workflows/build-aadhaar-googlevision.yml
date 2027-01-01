@@ -57,7 +57,11 @@ jobs:
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"
           test -d "$ANDROID_HOME/ndk/27.0.12077973"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          # Keep every NDK selector aligned; setup-android may preselect a different side-by-side NDK.
+          NDK_PATH="$ANDROID_HOME/ndk/27.0.12077973"
+          echo "ANDROID_NDK_HOME=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$NDK_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK=$NDK_PATH" >> "$GITHUB_ENV"
 
       - name: Set up Zig
         uses: mlugg/setup-zig@v1
@@ -100,8 +104,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cargo ndk -t arm64-v8a -p 29 \
-            -o ../app/src/main/jniLibs \
+          cargo ndk --target arm64-v8a --platform 29 \
+            --output-dir ../app/src/main/jniLibs \
             build --release
           OUT="../app/src/main/jniLibs/arm64-v8a/libocria.so"
           test -s "$OUT"
