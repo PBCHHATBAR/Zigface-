@@ -236,8 +236,8 @@ fn parseGender(input: []const u8, out: *Fixed) void {
         }
         if (hasAsciiWord(upper, "GENDER")) {
             pending_gender = true;
-            if (std.mem.indexOfScalar(u8, line, ':')) |at| {
-                const tail = std.mem.trim(u8, line[at + 1 ..], " \\t-:");
+            if (std.mem.indexOf(u8, upper, "GENDER")) |at| {
+                const tail = std.mem.trim(u8, line[@min(line.len, at + "GENDER".len)..], " \\t-:");
                 if (tail.len > 0) {
                     const first = std.ascii.toUpper(tail[0]);
                     if (first == 'F') {
@@ -427,5 +427,10 @@ test "gender accepts a one-letter English value after the label" {
 }
 test "English gender tokens do not confuse female with male" {
     const parsed = parse("AADHAAR\\n123456789012\\nGENDER\\nFEMALE");
+    try std.testing.expectEqualStrings("Female", parsed.gender.slice());
+}
+
+test "gender accepts values on the same line without a colon" {
+    const parsed = parse("AADHAAR\\n123456789012\\nGENDER F");
     try std.testing.expectEqualStrings("Female", parsed.gender.slice());
 }
