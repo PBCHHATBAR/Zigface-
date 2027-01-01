@@ -1,0 +1,102 @@
+name: Build RustFace Android ARM64 APK
+
+on:
+  push:
+    branches: [rust-face-native]
+    paths:
+      - "rust-face-android/**"
+      - ".github/workflows/rust-face-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-face-android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ANDROID_NDK_VERSION: "27.2.12479018"
+  FACE_MODEL_URL: "https://huggingface.co/fernandotonon/QtMeshEditor-blazeface-onnx/resolve/main/face_detector.onnx"
+  FACE_MODEL_SHA256: "02a04d5d37c3558dc4d5274f7f8f0f0f01ac94e46c5ffb2cee82395d47e23181"
+
+jobs:
+  build:
+    name: Rust + CameraX ARM64 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Set up Android SDK and NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;${ANDROID_NDK_VERSION}"
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" >> "${GITHUB_ENV}"
+          test -d "${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 3.5.4 --locked
+
+      - name: Test Rust core
+        working-directory: rust-face-android/native
+        run: cargo test --release
+
+      - name: Build Rust ARM64 shared library
+        working-directory: rust-face-android/native
+        run: cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
+
+      - name: Download and verify BlazeFace ONNX
+        shell: bash
+        working-directory: rust-face-android
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          curl --retry 3 --retry-all-errors -fsSL "${FACE_MODEL_URL}?download=true" -o app/src/main/assets/face_detector.onnx
+          echo "${FACE_MODEL_SHA256}  app/src/main/assets/face_detector.onnx" | sha256sum --check
+          ls -lh app/src/main/assets/face_detector.onnx
+          ls -lh app/src/main/jniLibs/arm64-v8a/librust_face.so
+
+      - name: Build debug APK
+        working-directory: rust-face-android
+        run: gradle --no-daemon --stacktrace assembleDebug
+
+      - name: Verify APK
+        shell: bash
+        working-directory: rust-face-android
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "${APK}"
+          ls -lh "${APK}"
+          sha256sum "${APK}"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RustFace-ARM64-Debug-APK
+          path: rust-face-android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
