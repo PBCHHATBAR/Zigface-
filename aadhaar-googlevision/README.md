@@ -5,9 +5,9 @@ This is the offline Aadhaar scanner variant in `aadhaar-googlevision/`. The dire
 ## Processing flow
 
 1. CameraX captures the card image.
-2. The existing YOLO Nano detector detects the card quadrilateral and isolates/crops the card. The existing TFLite model and `YoloCardDetector.kt` are retained.
+2. CameraX ImageAnalysis continuously runs the YOLO Nano card detector and draws a live green `CARD DETECTED` bounding box over the preview. The capture path reuses the same detector to isolate/crop the card.
 3. OCRia-nano-1 runs locally on the YOLO crop through the Rust/OAR OCR JNI bridge and ONNX Runtime CPU backend.
-4. OCR text is passed into the existing `parseOcrText` JNI function. The Zig implementation in `zig/id_fields.zig` is unchanged and continues to validate/extract the Aadhaar number, date of birth, gender, name and backside address.
+4. English OCR text is passed into `parseOcrText` and the Zig parser extracts the Aadhaar number, unlabelled or labelled name, date of birth, gender and backside address. Zig retains Gujarati/Hindi label and address parsing support.
 5. Front-side scans update front-side fields; backside scans update only the address field.
 6. Records and photos continue to use the existing AES-GCM / Android Keystore encrypted local store.
 
@@ -17,7 +17,7 @@ The app uses the OCRia-nano-1 OCR stack, pinned to Hugging Face revision:
 
 `llamaindex/OCRia-nano-1@53d45fe6803a568deedb081550c2fdb97cc99f97`
 
-It is a multi-model OCR pipeline rather than one ONNX file. The app packages the line detector and the Latin/English recognizer only. The script router and CJK, RTL and world recognizers are deliberately excluded to avoid non-English OCR and reduce APK size. The optional LayoutNet table/layout model is not packaged because Aadhaar front/back fields do not require document table extraction.
+It is a multi-model OCR pipeline rather than one ONNX file. The app packages the line detector and the Latin/English recognizer only. The script router and CJK, RTL and world recognizers are excluded. The OCR engine therefore recognizes English/Latin text only. The Zig parser still understands Gujarati/Hindi labels and address strings when they are supplied as OCR text, but this English-only OCR model will not read Gujarati/Hindi-only characters from the card image. The optional LayoutNet table/layout model is not packaged because Aadhaar front/back fields do not require document table extraction.
 
 The CI script `scripts/prepare_ocria_model.sh` downloads the pinned files and the original model `LICENSE` into `app/src/main/assets/ocria-nano-1/`. We do not commit model weights to Git.
 
@@ -54,8 +54,8 @@ The workflow:
 - Downloads the pinned OCRia-nano-1 weights and license.
 - Exports the existing YOLO Nano detector to float32 TFLite.
 - Verifies the app uses ONNX Runtime but has no cloud OCR / ML Kit dependency and requests no Internet permission.
-- Builds only `app-debug.apk`, verifies the model/runtime/native libraries and offline permissions, and uploads that single installable debug APK. The unsigned release APK is not built.
+- Builds only `app-debug.apk`, which is signed with the standard Android debug key, verifies the model/runtime/native libraries and offline permissions, and uploads that single installable debug APK. No unsigned release APK is built.
 
 Manual prerequisites: JDK 17, Gradle 8.10.2, Android SDK 35, NDK 27.0.12077973, Zig 0.13.0, stable Rust with `aarch64-linux-android` target, `cargo-ndk`, and Python 3.11 for the existing YOLO export step.
 
-The unsigned release APK requires your own signing key before installation/distribution. The model license must be reviewed before distributing an APK containing OCRia-nano-1 weights.
+The debug APK is intended for testing. A separate release build and your own signing key are required before production distribution. Review the OCRia-nano-1 model license before distributing an APK containing its weights.
