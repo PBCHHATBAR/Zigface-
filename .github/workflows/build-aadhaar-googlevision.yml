@@ -96,14 +96,14 @@ jobs:
           ls -lh "$OUT"
 
       - name: Build OCRia-nano-1 native Rust JNI library for ARM64
+        working-directory: aadhaar-googlevision/ocria-native
         shell: bash
         run: |
           set -euo pipefail
           cargo ndk -t arm64-v8a -p 29 \
-            -o aadhaar-googlevision/app/src/main/jniLibs \
-            build --release \
-            --manifest-path aadhaar-googlevision/ocria-native/Cargo.toml
-          OUT="aadhaar-googlevision/app/src/main/jniLibs/arm64-v8a/libocria.so"
+            -o ../app/src/main/jniLibs \
+            build --release
+          OUT="../app/src/main/jniLibs/arm64-v8a/libocria.so"
           test -s "$OUT"
           "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -h "$OUT" | grep -q "AArch64"
           ls -lh "$OUT"
